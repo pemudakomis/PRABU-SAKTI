@@ -1,8 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, ShieldCheck } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { formatWibDate, normalizeSlug } from '../../lib/editorial';
 import {
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
+  UserPlus,
+} from 'lucide-react';
+import { mapFirebaseAuthError, useAuth } from '../../context/AuthContext';
+import {
+  extractUsernameDisplay,
+  formatWibDate,
+  normalizeSlug,
+  resolveLoginEmail,
+} from '../../lib/editorial';
+import { createStaffFirebaseAccount } from '../../lib/firebase';
+import {
+  changePasswordSchema,
+  createStaffUserSchema,
   siteSettingSchema,
   socialActivityFormSchema,
   socialProgramFormSchema,
@@ -766,128 +782,398 @@ export function AdminContentPagesEditor() {
   );
 }
 
+function generateStrongStaffPassword(): string {
+  const letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+  const digits = '23456789';
+  const pool = letters + digits;
+  const pick = (src: string) => src[Math.floor(Math.random() * src.length)];
+  const chars = [pick(letters), pick(digits), pick(letters), pick(digits)];
+  for (let i = 0; i < 8; i += 1) {
+    chars.push(pick(pool));
+  }
+  return chars.sort(() => Math.random() - 0.5).join('');
+}
+
+const ROLE_TIER_DESCRIPTIONS: Record<StaffRole, string> = {
+  AUTHOR: 'AUTHOR — Menulis draft & ajukan review artikel milik sendiri',
+  EDITOR: 'EDITOR — Terbitkan berita, kelola kategori/tag & program sosial',
+  ADMINISTRATOR: 'ADMINISTRATOR — Kelola pengaturan portal, Editor & Author',
+  SUPER_ADMIN: 'SUPER_ADMIN — Kontrol penuh sistem & seluruh tingkatan akun',
+};
+
 export function AdminUsersRbacPage() {
   const { user, role, can } = useAuth();
   const [roles, setRoles] = useState<RoleAssignment[]>([]);
-  const [uid, setUid] = useState('');
-  const [email, setEmail] = useState('');
+  const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [assignedRole, setAssignedRole] = useState<StaffRole>('AUTHOR');
+  const [submitting, setSubmitting] = useState(false);
+  const [updatingUid, setUpdatingUid] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [createdNotice, setCreatedNotice] = useState<{
+    username: string;
+    displayName: string;
+    password: string;
+    role: StaffRole;
+  } | null>(null);
 
   const load = async () => setRoles(await fetchRoleAssignments());
   useEffect(() => {
     void load();
   }, []);
 
-  const handleAssign = async (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !role) return;
     setErrorMsg('');
-    if (!can('manage_users', { targetRole: assignedRole })) {
-      setErrorMsg('Peran Anda tidak diizinkan menetapkan role setingkat atau di atas Anda.');
+    setCreatedNotice(null);
+
+    const parsed = createStaffUserSchema.safeParse({
+      usernameOrEmail,
+      displayName,
+      password,
+      role: assignedRole,
+    });
+    if (!parsed.success) {
+      setErrorMsg(parsed.error.issues[0]?.message || 'Data pengguna baru belum valid.');
       return;
     }
+
+    if (!can('manage_users', { targetRole: parsed.data.role })) {
+      setErrorMsg('Peran Anda tidak diizinkan membuat akun dengan tingkatan tersebut.');
+      return;
+    }
+
+    const loginEmail = resolveLoginEmail(parsed.data.usernameOrEmail);
+    const cleanUsername = extractUsernameDisplay(
+      loginEmail,
+      parsed.data.usernameOrEmail.includes('@') ? undefined : parsed.data.usernameOrEmail
+    );
+
+    setSubmitting(true);
     try {
+      const account = await createStaffFirebaseAccount(
+        loginEmail,
+        parsed.data.password,
+        parsed.data.displayName
+      );
+
       await saveRoleAssignment(
         {
-          uid: uid.trim(),
-          email: email.trim(),
-          displayName: displayName.trim(),
-          role: assignedRole,
+          uid: account.uid,
+          email: account.email,
+          username: cleanUsername,
+          displayName: parsed.data.displayName,
+          role: parsed.data.role,
           active: true,
         },
         { uid: user.uid, email: user.email ?? '', role }
       );
-      setUid('');
-      setEmail('');
+
+      setCreatedNotice({
+        username: cleanUsername,
+        displayName: parsed.data.displayName,
+        password: parsed.data.password,
+        role: parsed.data.role,
+      });
+
+      setUsernameOrEmail('');
       setDisplayName('');
+      setPassword('');
+      setAssignedRole('AUTHOR');
       await load();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan role pengguna.');
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleChangeRoleOrStatus = async (
+    target: RoleAssignment,
+    nextRole: StaffRole,
+    nextActive: boolean
+  ) => {
+    if (!user || !role) return;
+    setErrorMsg('');
+    if (target.uid === user.uid) {
+      setErrorMsg('Anda tidak dapat menonaktifkan atau menurunkan peran akun Anda sendiri.');
+      return;
+    }
+    if (!can('manage_users', { targetRole: target.role }) || !can('manage_users', { targetRole: nextRole })) {
+      setErrorMsg('Peran Anda tidak memiliki izin untuk mengubah tingkatan akun tersebut.');
+      return;
+    }
+    setUpdatingUid(target.uid);
+    try {
+      await saveRoleAssignment(
+        {
+          uid: target.uid,
+          email: target.email,
+          username: target.username,
+          displayName: target.displayName,
+          role: nextRole,
+          active: nextActive,
+        },
+        { uid: user.uid, email: user.email ?? '', role }
+      );
+      await load();
+    } catch (err) {
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setUpdatingUid(null);
     }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <form
-        onSubmit={handleAssign}
-        className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-xs h-fit"
-      >
-        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
-          Tetapkan Peran Staf (RBAC)
-        </h2>
-        {errorMsg && (
-          <div className="p-2.5 bg-red-50 border border-red-200 text-[#B52335] rounded">
-            {errorMsg}
-          </div>
-        )}
-        <input
-          type="text"
-          value={uid}
-          onChange={(e) => setUid(e.target.value)}
-          placeholder="Firebase Auth UID"
-          className="w-full px-3 py-2 border border-slate-300 rounded font-mono-tabular"
-          required
-        />
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="Email Google pengguna"
-          className="w-full px-3 py-2 border border-slate-300 rounded"
-          required
-        />
-        <input
-          type="text"
-          value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
-          placeholder="Nama tampilan"
-          className="w-full px-3 py-2 border border-slate-300 rounded"
-          required
-        />
-        <select
-          aria-label="Peran RBAC"
-          value={assignedRole}
-          onChange={(e) => setAssignedRole(e.target.value as StaffRole)}
-          className="w-full px-3 py-2 border border-slate-300 rounded bg-white"
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handleCreateUser}
+          className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3.5 text-xs h-fit"
         >
-          <option value="AUTHOR">AUTHOR (Draft &amp; Review milik sendiri)</option>
-          <option value="EDITOR">EDITOR (Terbit &amp; Kelola Rubrik)</option>
-          {role === 'SUPER_ADMIN' && (
-            <>
-              <option value="ADMINISTRATOR">ADMINISTRATOR</option>
-              <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-            </>
-          )}
-        </select>
-        <button type="submit" className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded">
-          Simpan Peran
-        </button>
-      </form>
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+            <UserPlus className="h-4 w-4 text-[#081B3A]" aria-hidden="true" />
+            <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
+              Tambah Pengguna &amp; Tingkatan Akses
+            </h2>
+          </div>
 
-      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-hidden">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
-            <tr>
-              <th className="px-4 py-3">Pengguna</th>
-              <th className="px-4 py-3">Peran</th>
-              <th className="px-4 py-3">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {roles.map((r) => (
-              <tr key={r.uid}>
-                <td className="px-4 py-3">
-                  <p className="font-semibold text-[#081B3A]">{r.displayName}</p>
-                  <p className="text-[#64748B] font-mono-tabular">{r.email}</p>
-                </td>
-                <td className="px-4 py-3 font-mono-tabular font-semibold">{r.role}</td>
-                <td className="px-4 py-3">{r.active ? 'Aktif' : 'Nonaktif'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          {errorMsg && (
+            <div role="alert" className="p-2.5 bg-red-50 border border-red-200 text-[#B52335] rounded">
+              {errorMsg}
+            </div>
+          )}
+
+          {createdNotice && (
+            <div
+              role="status"
+              className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded space-y-1"
+            >
+              <p className="font-bold">Akun Staf Berhasil Dibuat ({createdNotice.role})</p>
+              <p>
+                Nama: <span className="font-semibold">{createdNotice.displayName}</span>
+              </p>
+              <p className="font-mono-tabular">
+                Username/Login: <strong>{createdNotice.username}</strong>
+              </p>
+              <p className="font-mono-tabular">
+                Password Awal: <strong>{createdNotice.password}</strong>
+              </p>
+              <p className="text-[11px] text-emerald-700 pt-1">
+                Catat kredensial ini sekarang karena password tidak disimpan dalam bentuk teks terbuka di database.
+              </p>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="staff-username" className="block font-semibold text-[#081B3A] mb-1">
+              Username atau Email
+            </label>
+            <input
+              id="staff-username"
+              type="text"
+              value={usernameOrEmail}
+              onChange={(e) => setUsernameOrEmail(e.target.value)}
+              placeholder="mis. redaktur.ekonomi atau nama@prabusakti.id"
+              className="w-full px-3 py-2 border border-slate-300 rounded"
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor="staff-display-name" className="block font-semibold text-[#081B3A] mb-1">
+              Nama Lengkap
+            </label>
+            <input
+              id="staff-display-name"
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Nama pengelola / jurnalis"
+              className="w-full px-3 py-2 border border-slate-300 rounded"
+              required
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="staff-password" className="font-semibold text-[#081B3A]">
+                Password Awal
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setPassword(generateStrongStaffPassword());
+                  setShowPassword(true);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#081B3A] hover:underline"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                <span>Buat Password Acak</span>
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                id="staff-password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min. 8 karakter (huruf & angka)"
+                className="w-full px-3 py-2 pr-9 border border-slate-300 rounded font-mono-tabular"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                className="absolute inset-y-0 right-0 px-2.5 text-slate-500 hover:text-[#081B3A]"
+              >
+                {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="staff-role" className="block font-semibold text-[#081B3A] mb-1">
+              Tingkatan Peran (RBAC)
+            </label>
+            <select
+              id="staff-role"
+              aria-label="Tingkatan Peran RBAC"
+              value={assignedRole}
+              onChange={(e) => setAssignedRole(e.target.value as StaffRole)}
+              className="w-full px-3 py-2 border border-slate-300 rounded bg-white"
+            >
+              <option value="AUTHOR">AUTHOR — Penulis Berita (Draft &amp; Review)</option>
+              <option value="EDITOR">EDITOR — Redaktur (Terbit Berita, Rubrik &amp; Sosial)</option>
+              {role === 'SUPER_ADMIN' && (
+                <>
+                  <option value="ADMINISTRATOR">ADMINISTRATOR — Pengelola Portal &amp; Staf</option>
+                  <option value="SUPER_ADMIN">SUPER_ADMIN — Kontrol Penuh Sistem</option>
+                </>
+              )}
+            </select>
+            <p className="text-[11px] text-[#64748B] mt-1">
+              {ROLE_TIER_DESCRIPTIONS[assignedRole]}
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full px-4 py-2.5 bg-[#081B3A] text-white font-semibold rounded hover:bg-[#0f2b57] disabled:opacity-60"
+          >
+            {submitting ? 'Membuat Akun Staf...' : 'Buat Akun & Simpan Peran'}
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-[#F4F5F7] flex items-center justify-between">
+            <h3 className="font-sans-ui text-xs font-bold uppercase tracking-wider text-[#081B3A]">
+              Daftar Pengguna Terdaftar ({roles.length})
+            </h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 uppercase text-[#64748B]">
+                <tr>
+                  <th className="px-4 py-3">Pengguna</th>
+                  <th className="px-4 py-3">Tingkatan</th>
+                  <th className="px-4 py-3 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {roles.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="px-4 py-8 text-center text-[#64748B]">
+                      Belum ada pengguna tambahan terdaftar.
+                    </td>
+                  </tr>
+                ) : (
+                  roles.map((r) => {
+                    const isSelf = r.uid === user?.uid;
+                    const canManageTarget = !isSelf && can('manage_users', { targetRole: r.role });
+                    const loginDisplay = r.username || extractUsernameDisplay(r.email);
+                    return (
+                      <tr key={r.uid}>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#081B3A]">
+                            {r.displayName}{' '}
+                            {isSelf && (
+                              <span className="ml-1 text-[10px] font-mono-tabular px-1.5 py-0.5 bg-[#C8A45D]/20 text-[#081B3A] rounded">
+                                Anda
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[#64748B] font-mono-tabular">{loginDisplay}</p>
+                        </td>
+                        <td className="px-4 py-3">
+                          {canManageTarget ? (
+                            <select
+                              aria-label={`Ubah peran ${r.displayName}`}
+                              disabled={updatingUid === r.uid}
+                              value={r.role}
+                              onChange={(e) =>
+                                void handleChangeRoleOrStatus(
+                                  r,
+                                  e.target.value as StaffRole,
+                                  r.active
+                                )
+                              }
+                              className="px-2 py-1 border border-slate-300 rounded bg-white font-mono-tabular text-xs"
+                            >
+                              <option value="AUTHOR">AUTHOR</option>
+                              <option value="EDITOR">EDITOR</option>
+                              {role === 'SUPER_ADMIN' && (
+                                <>
+                                  <option value="ADMINISTRATOR">ADMINISTRATOR</option>
+                                  <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                                </>
+                              )}
+                            </select>
+                          ) : (
+                            <span className="font-mono-tabular font-semibold text-[#081B3A]">
+                              {r.role}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {canManageTarget ? (
+                            <button
+                              type="button"
+                              disabled={updatingUid === r.uid}
+                              onClick={() =>
+                                void handleChangeRoleOrStatus(r, r.role, !r.active)
+                              }
+                              className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors ${
+                                r.active
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-red-50 hover:text-[#B52335] hover:border-red-200'
+                                  : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-emerald-50 hover:text-emerald-800'
+                              }`}
+                            >
+                              {r.active ? 'Aktif' : 'Nonaktif'}
+                            </button>
+                          ) : (
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                r.active ? 'text-emerald-700' : 'text-slate-500'
+                              }`}
+                            >
+                              {r.active ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -1233,3 +1519,153 @@ export function AdminAuditLogPage() {
     </div>
   );
 }
+
+export function AdminAccountSecurityPage() {
+  const { user, role, displayLoginIdentifier, changeOwnPassword } = useAuth();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const parsed = changePasswordSchema.safeParse({
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    });
+    if (!parsed.success) {
+      setErrorMsg(parsed.error.issues[0]?.message || 'Periksa kembali formulir password.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await changeOwnPassword(parsed.data.currentPassword, parsed.data.newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setSuccessMsg('Password akun Anda berhasil diperbarui.');
+    } catch (err) {
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-xs h-fit">
+        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">Profil Sesi Aktif</h2>
+        <div className="space-y-2 pt-1">
+          <div>
+            <p className="text-[#64748B]">Nama Tampilan</p>
+            <p className="font-semibold text-[#081B3A] text-sm">
+              {user?.displayName || 'Pengelola Redaksi'}
+            </p>
+          </div>
+          <div>
+            <p className="text-[#64748B]">Username / Email Login</p>
+            <p className="font-mono-tabular font-semibold text-[#081B3A]">
+              {displayLoginIdentifier || user?.email}
+            </p>
+          </div>
+          <div>
+            <p className="text-[#64748B]">Tingkatan Peran</p>
+            <p className="inline-block mt-0.5 px-2 py-0.5 rounded bg-[#081B3A] text-[#C8A45D] font-mono-tabular font-bold">
+              {role}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <form
+        onSubmit={handleSubmit}
+        className="lg:col-span-7 bg-white border border-slate-200 rounded-md p-5 space-y-4 text-xs"
+      >
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[#081B3A]" aria-hidden="true" />
+            <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">Ubah Password Akun</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPasswords((v) => !v)}
+            className="text-[11px] font-medium text-[#081B3A] hover:underline inline-flex items-center gap-1"
+          >
+            {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            <span>{showPasswords ? 'Sembunyikan' : 'Tampilkan'}</span>
+          </button>
+        </div>
+
+        {errorMsg && (
+          <div role="alert" className="p-2.5 bg-red-50 border border-red-200 text-[#B52335] rounded">
+            {errorMsg}
+          </div>
+        )}
+        {successMsg && (
+          <div role="status" className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded">
+            {successMsg}
+          </div>
+        )}
+
+        <div>
+          <label htmlFor="pw-current" className="block font-semibold text-[#081B3A] mb-1">
+            Password Saat Ini
+          </label>
+          <input
+            id="pw-current"
+            type={showPasswords ? 'text' : 'password'}
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            className="w-full px-3 py-2 border border-slate-300 rounded"
+            required
+          />
+        </div>
+
+        <div>
+          <label htmlFor="pw-new" className="block font-semibold text-[#081B3A] mb-1">
+            Password Baru (min. 8 karakter, huruf &amp; angka)
+          </label>
+          <input
+            id="pw-new"
+            type={showPasswords ? 'text' : 'password'}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="w-full px-3 py-2 border border-slate-300 rounded"
+            required
+          />
+        </div>
+
+        <div>
+          <label htmlFor="pw-confirm" className="block font-semibold text-[#081B3A] mb-1">
+            Konfirmasi Password Baru
+          </label>
+          <input
+            id="pw-confirm"
+            type={showPasswords ? 'text' : 'password'}
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            className="w-full px-3 py-2 border border-slate-300 rounded"
+            required
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="px-4 py-2.5 bg-[#081B3A] text-white font-semibold rounded hover:bg-[#0f2b57] disabled:opacity-60"
+        >
+          {loading ? 'Memperbarui Password...' : 'Simpan Password Baru'}
+        </button>
+      </form>
+    </div>
+  );
+}
+

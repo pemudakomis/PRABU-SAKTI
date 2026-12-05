@@ -19,6 +19,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   detectRedirectLoop,
   estimateReadingTimeMinutes,
+  extractUsernameDisplay,
   getWibDateKey,
   normalizeSlug,
   sanitizeArticleHtml,
@@ -1306,14 +1307,74 @@ export async function deleteRedirectRule(
   }
 }
 
+export async function fetchBootstrapStatus(): Promise<{
+  claimed: boolean;
+  ownerUid?: string;
+}> {
+  try {
+    const snap = await getDoc(doc(db, 'system', 'bootstrap'));
+    if (!snap.exists()) {
+      return { claimed: false };
+    }
+    const data = snap.data();
+    return {
+      claimed: Boolean(data.claimed),
+      ownerUid: data.ownerUid ? String(data.ownerUid) : undefined,
+    };
+  } catch {
+    return { claimed: false };
+  }
+}
+
+export async function claimSuperAdminBootstrap(params: {
+  uid: string;
+  email: string;
+  username: string;
+  displayName: string;
+}): Promise<void> {
+  try {
+    await setDoc(doc(db, 'system', 'bootstrap'), {
+      claimed: true,
+      ownerUid: params.uid,
+      createdAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'roles', params.uid), {
+      uid: params.uid,
+      email: params.email.trim().toLowerCase(),
+      username: params.username.trim().toLowerCase(),
+      displayName: params.displayName.trim(),
+      role: 'SUPER_ADMIN',
+      active: true,
+      updatedAt: serverTimestamp(),
+    });
+
+    await recordAuditLog({
+      actorUid: params.uid,
+      actorEmail: params.email.trim().toLowerCase(),
+      actorRole: 'SUPER_ADMIN',
+      action: 'SUPER_ADMIN_BOOTSTRAP',
+      targetType: 'system',
+      targetId: params.uid,
+      summary: `Aktivasi Super Admin pertama (${params.username})`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'system/bootstrap');
+  }
+}
+
 export async function fetchRoleAssignments(): Promise<RoleAssignment[]> {
   try {
     const snap = await getDocs(query(collection(db, 'roles'), limit(100)));
     return snap.docs.map((d) => {
       const data = d.data();
+      const email = String(data.email ?? '');
       return {
         uid: d.id,
-        email: String(data.email ?? ''),
+        email,
+        username: data.username
+          ? String(data.username)
+          : extractUsernameDisplay(email),
         displayName: String(data.displayName ?? ''),
         role: data.role as StaffRole,
         active: Boolean(data.active),
@@ -1329,10 +1390,15 @@ export async function saveRoleAssignment(
   assignment: Omit<RoleAssignment, 'updatedAt'>,
   actor: { uid: string; email: string; role: StaffRole }
 ): Promise<void> {
+  const cleanEmail = assignment.email.trim().toLowerCase();
+  const cleanUsername = (
+    assignment.username?.trim() || extractUsernameDisplay(cleanEmail)
+  ).toLowerCase();
   try {
     await setDoc(doc(db, 'roles', assignment.uid), {
       uid: assignment.uid,
-      email: assignment.email.trim().toLowerCase(),
+      email: cleanEmail,
+      username: cleanUsername,
       displayName: assignment.displayName.trim(),
       role: assignment.role,
       active: assignment.active,
@@ -1345,7 +1411,7 @@ export async function saveRoleAssignment(
       action: 'ROLE_ASSIGN',
       targetType: 'role',
       targetId: assignment.uid,
-      summary: `Tetapkan peran ${assignment.role} untuk ${assignment.email}`,
+      summary: `Tetapkan peran ${assignment.role} (${assignment.active ? 'Aktif' : 'Nonaktif'}) untuk ${cleanUsername}`,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `roles/${assignment.uid}`);

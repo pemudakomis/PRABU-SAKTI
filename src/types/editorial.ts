@@ -14,6 +14,7 @@ export type SocialStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export interface RoleAssignment {
   uid: string;
   email: string;
+  username?: string;
   displayName: string;
   role: StaffRole;
   active: boolean;

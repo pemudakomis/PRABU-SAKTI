@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -76,6 +77,44 @@ async function fetchPublicFirestoreCollection(
 // Health endpoint
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'prabu-sakti', timestamp: new Date().toISOString() });
+});
+
+// Check whether optional server-side ADMIN_SETUP_CODE is required for initial Super Admin bootstrap
+app.get('/api/auth/setup-status', (_req, res) => {
+  const setupCode = process.env.ADMIN_SETUP_CODE?.trim() ?? '';
+  res.json({
+    ok: true,
+    setupCodeRequired: setupCode.length > 0,
+  });
+});
+
+// Constant-time verification of optional ADMIN_SETUP_CODE with rate limiting
+app.post('/api/auth/verify-setup-code', (req, res) => {
+  const clientKey = `setup-code:${req.ip || 'unknown'}`;
+  if (!checkRateLimit(clientKey, 15, 15 * 60 * 1000)) {
+    return res.status(429).json({
+      ok: false,
+      error: 'Terlalu banyak percobaan kode aktivasi. Coba lagi nanti.',
+    });
+  }
+
+  const configuredCode = process.env.ADMIN_SETUP_CODE?.trim() ?? '';
+  if (!configuredCode) {
+    return res.json({ ok: true });
+  }
+
+  const submitted = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  const a = Buffer.from(submitted, 'utf8');
+  const b = Buffer.from(configuredCode, 'utf8');
+  const valid = a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (!valid) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Kode aktivasi Super Admin tidak cocok.',
+    });
+  }
+
+  return res.json({ ok: true });
 });
 
 // Server-side media magic-bytes & size validator

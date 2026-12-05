@@ -104,3 +104,72 @@ export const siteSettingSchema = z.object({
   copyrightText: z.string().trim().min(2).max(200),
   breakingBannerEnabled: z.boolean(),
 });
+
+const usernamePattern = /^[a-zA-Z0-9._-]{3,50}$/;
+
+export const usernameOrEmailSchema = z
+  .string()
+  .trim()
+  .min(3, 'Username atau email minimal 3 karakter')
+  .max(120, 'Username atau email maksimal 120 karakter')
+  .refine(
+    (val) =>
+      val.includes('@')
+        ? z.string().email().safeParse(val).success
+        : usernamePattern.test(val),
+    'Gunakan username (huruf, angka, titik, garis bawah/hubung) atau email valid'
+  );
+
+export const staffPasswordSchema = z
+  .string()
+  .min(8, 'Password minimal 8 karakter')
+  .max(128, 'Password maksimal 128 karakter')
+  .refine(
+    (val) => /[a-zA-Z]/.test(val) && /[0-9]/.test(val),
+    'Password harus mengandung minimal 1 huruf dan 1 angka'
+  );
+
+export const staffLoginSchema = z.object({
+  usernameOrEmail: usernameOrEmailSchema,
+  password: z.string().min(1, 'Password wajib diisi'),
+});
+
+export const staffSetupSchema = z
+  .object({
+    usernameOrEmail: usernameOrEmailSchema,
+    displayName: z
+      .string()
+      .trim()
+      .min(2, 'Nama lengkap minimal 2 karakter')
+      .max(100, 'Nama lengkap maksimal 100 karakter'),
+    password: staffPasswordSchema,
+    confirmPassword: z.string().min(1, 'Konfirmasi password wajib diisi'),
+    setupCode: z.string().trim().max(120).optional(),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: 'Konfirmasi password tidak cocok',
+    path: ['confirmPassword'],
+  });
+
+export const createStaffUserSchema = z.object({
+  usernameOrEmail: usernameOrEmailSchema,
+  displayName: z
+    .string()
+    .trim()
+    .min(2, 'Nama lengkap minimal 2 karakter')
+    .max(100, 'Nama lengkap maksimal 100 karakter'),
+  password: staffPasswordSchema,
+  role: z.enum(['SUPER_ADMIN', 'ADMINISTRATOR', 'EDITOR', 'AUTHOR']),
+});
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Password saat ini wajib diisi'),
+    newPassword: staffPasswordSchema,
+    confirmPassword: z.string().min(1, 'Konfirmasi password baru wajib diisi'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'Konfirmasi password baru tidak cocok',
+    path: ['confirmPassword'],
+  });
+

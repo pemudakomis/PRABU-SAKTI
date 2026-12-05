@@ -8,6 +8,7 @@ import {
   Globe,
   HeartHandshake,
   Image as ImageIcon,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -39,7 +40,7 @@ export function AdminLayout({
   children: React.ReactNode;
   pageTitle: string;
 }) {
-  const { user, role, authReady, isAuthorizedStaff, signOut, can } = useAuth();
+  const { user, role, authReady, isAuthorizedStaff, displayLoginIdentifier, signOut, can } = useAuth();
   const { pathname, navigate } = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -143,6 +144,12 @@ export function AdminLayout({
       icon: Activity,
       visible: can('view_audit_logs'),
     },
+    {
+      href: '/admin/akun',
+      label: 'Akun & Password',
+      icon: KeyRound,
+      visible: true,
+    },
   ].filter((item) => item.visible);
 
   const sidebarContent = (
@@ -194,7 +201,7 @@ export function AdminLayout({
 
       <div className="p-3 border-t border-white/10 space-y-2">
         <div className="px-2 py-1 text-xs text-slate-400 truncate">
-          {user?.email}
+          {displayLoginIdentifier || user?.email}
         </div>
         <AppLink
           href="/"

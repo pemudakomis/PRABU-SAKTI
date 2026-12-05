@@ -1,5 +1,10 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { deleteApp, initializeApp } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  signOut as firebaseSignOut,
+  updateProfile,
+} from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -10,7 +15,36 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-export const googleAuthProvider = new GoogleAuthProvider();
+
+/**
+ * Provisions a new Firebase Auth Email/Password user on an isolated secondary app
+ * so the currently signed-in Super Admin or Administrator remains logged in.
+ */
+export async function createStaffFirebaseAccount(
+  email: string,
+  password: string,
+  displayName: string
+): Promise<{ uid: string; email: string }> {
+  const secondaryApp = initializeApp(
+    firebaseConfig,
+    `staff-provisioner-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  );
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+    if (displayName.trim()) {
+      await updateProfile(credential.user, { displayName: displayName.trim() });
+    }
+    const result = {
+      uid: credential.user.uid,
+      email: credential.user.email ?? email,
+    };
+    await firebaseSignOut(secondaryAuth);
+    return result;
+  } finally {
+    await deleteApp(secondaryApp).catch(() => undefined);
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

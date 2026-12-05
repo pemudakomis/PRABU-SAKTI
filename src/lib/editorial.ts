@@ -333,3 +333,32 @@ export function isSafeHttpUrl(url: string): boolean {
     return false;
   }
 }
+
+export const INTERNAL_USERNAME_DOMAIN = 'users.prabusakti.internal';
+
+export function resolveLoginEmail(usernameOrEmail: string): string {
+  const cleaned = usernameOrEmail.trim().toLowerCase();
+  if (!cleaned) return '';
+  if (cleaned.includes('@')) {
+    return cleaned;
+  }
+  const normalizedUsername = cleaned.replace(/[^a-z0-9._-]/g, '');
+  if (!normalizedUsername) return '';
+  return `${normalizedUsername}@${INTERNAL_USERNAME_DOMAIN}`;
+}
+
+export function isInternalUsernameEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith(`@${INTERNAL_USERNAME_DOMAIN}`);
+}
+
+export function extractUsernameDisplay(email: string, explicitUsername?: string): string {
+  if (explicitUsername && explicitUsername.trim()) {
+    return explicitUsername.trim();
+  }
+  const normalized = email.trim().toLowerCase();
+  if (isInternalUsernameEmail(normalized)) {
+    return normalized.slice(0, normalized.indexOf('@'));
+  }
+  return normalized;
+}
+

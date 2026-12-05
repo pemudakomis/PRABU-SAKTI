@@ -4,10 +4,13 @@ import {
   canPerformAction,
   detectRedirectLoop,
   estimateReadingTimeMinutes,
+  extractUsernameDisplay,
   formatWibDate,
   isBreakingActive,
+  isInternalUsernameEmail,
   isSafeHttpUrl,
   normalizeSlug,
+  resolveLoginEmail,
   sanitizeArticleHtml,
   validateImageMagicBytes,
 } from './editorial';
@@ -45,6 +48,10 @@ test('canPerformAction enforces RBAC hierarchy and Author ownership', () => {
   );
   assert.equal(
     canPerformAction('ADMINISTRATOR', 'manage_users', { targetRole: 'EDITOR' }),
+    true
+  );
+  assert.equal(
+    canPerformAction('SUPER_ADMIN', 'manage_users', { targetRole: 'ADMINISTRATOR' }),
     true
   );
   assert.equal(
@@ -104,3 +111,17 @@ test('formatWibDate formats Jakarta timezone and isSafeHttpUrl blocks javascript
   assert.equal(isSafeHttpUrl('https://prabusakti.id/berita/uji'), true);
   assert.equal(isSafeHttpUrl('/berita/uji'), true);
 });
+
+test('resolveLoginEmail and extractUsernameDisplay support both plain usernames and real emails', () => {
+  assert.equal(resolveLoginEmail('SuperAdmin'), 'superadmin@users.prabusakti.internal');
+  assert.equal(resolveLoginEmail('redaksi.tim_01'), 'redaksi.tim_01@users.prabusakti.internal');
+  assert.equal(resolveLoginEmail('Admin@PrabuSakti.id'), 'admin@prabusakti.id');
+
+  assert.equal(isInternalUsernameEmail('superadmin@users.prabusakti.internal'), true);
+  assert.equal(isInternalUsernameEmail('editor@prabusakti.id'), false);
+
+  assert.equal(extractUsernameDisplay('superadmin@users.prabusakti.internal'), 'superadmin');
+  assert.equal(extractUsernameDisplay('superadmin@users.prabusakti.internal', 'bos_redaksi'), 'bos_redaksi');
+  assert.equal(extractUsernameDisplay('editor@prabusakti.id'), 'editor@prabusakti.id');
+});
+

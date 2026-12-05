@@ -6,6 +6,7 @@ import { AdminDashboardOverview } from './AdminDashboardOverview';
 import { AdminLayout } from './AdminLayout';
 import { AdminLoginPage } from './AdminLoginPage';
 import {
+  AdminAccountSecurityPage,
   AdminAuditLogPage,
   AdminAuthorsPage,
   AdminContentPagesEditor,
@@ -186,6 +187,14 @@ export default function AdminRouter({
     return (
       <AdminLayout pageTitle="Audit Log Aktivitas">
         {can('view_audit_logs') ? <AdminAuditLogPage /> : <AccessDeniedBox />}
+      </AdminLayout>
+    );
+  }
+
+  if (pathname === '/admin/akun') {
+    return (
+      <AdminLayout pageTitle="Akun &amp; Keamanan Password">
+        <AdminAccountSecurityPage />
       </AdminLayout>
     );
   }

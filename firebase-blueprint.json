@@ -6,6 +6,7 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 80 },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMINISTRATOR", "EDITOR", "AUTHOR"] },
@@ -319,9 +320,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "actorUid", "actorEmail", "actorRole", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "SystemBootstrap": {
+      "title": "SystemBootstrap",
+      "description": "One-time immutable Super Admin bootstrap claim record.",
+      "type": "object",
+      "properties": {
+        "claimed": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimed", "ownerUid", "createdAt"]
     }
   },
   "firestore": {
+    "/system/bootstrap": {
+      "schema": { "$ref": "#/entities/SystemBootstrap" },
+      "description": "Immutable first-run Super Admin bootstrap lock."
+    },
     "/roles/{uid}": {
       "schema": { "$ref": "#/entities/RoleAssignment" },
       "description": "RBAC role records keyed by Firebase Auth UID."
