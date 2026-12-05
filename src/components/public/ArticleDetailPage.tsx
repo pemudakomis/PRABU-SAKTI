@@ -1,0 +1,389 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Share2 } from 'lucide-react';
+import {
+  formatWibDate,
+  getContentOriginLabel,
+  sanitizeArticleHtml,
+} from '../../lib/editorial';
+import { AppLink, useRouter } from '../../lib/router';
+import { OFFICIAL_LOGO_PATH } from '../../lib/seedData';
+import { getSiteOrigin, useDocumentSeo } from '../../lib/seo';
+import {
+  fetchPublishedArticleBySlug,
+  recordArticleView,
+} from '../../services/firestoreService';
+import { SafeImage } from '../shared/SafeImage';
+import type { Article, SiteSetting } from '../../types/editorial';
+
+export function ArticleDetailPage({
+  slug,
+  allPublished,
+  siteSettings,
+}: {
+  slug: string;
+  allPublished: Article[];
+  siteSettings: SiteSetting;
+}) {
+  const { navigate } = useRouter();
+  const [article, setArticle] = useState<Article | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchPublishedArticleBySlug(slug)
+      .then((res) => {
+        if (!active) return;
+        if (res.redirectedTo) {
+          navigate(`/berita/${res.redirectedTo}`, { replace: true });
+          return;
+        }
+        setArticle(res.article);
+        setLoading(false);
+        if (res.article) {
+          void recordArticleView(res.article.id);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        const fallback = allPublished.find((a) => a.slug === slug) ?? null;
+        setArticle(fallback);
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug, allPublished, navigate]);
+
+  const origin = getSiteOrigin();
+  const pageUrl = `${origin}/berita/${article?.slug || slug}`;
+
+  const jsonLd = useMemo(() => {
+    if (!article) return undefined;
+    return [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Beranda', item: origin },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: article.categoryName,
+            item: `${origin}/kategori/${article.categorySlug}`,
+          },
+          { '@type': 'ListItem', position: 3, name: article.title, item: pageUrl },
+        ],
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'NewsArticle',
+        headline: article.seoTitle || article.title,
+        description: article.seoDescription || article.excerpt,
+        image: article.featuredImageUrl
+          ? [`${origin}${article.featuredImageUrl}`]
+          : [`${origin}${OFFICIAL_LOGO_PATH}`],
+        datePublished: article.publishedAt || article.createdAt,
+        dateModified: article.updatedAt,
+        author: {
+          '@type': 'Person',
+          name: article.authorName,
+          url: `${origin}/penulis/${article.authorSlug}`,
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: siteSettings.siteName,
+          logo: {
+            '@type': 'ImageObject',
+            url: `${origin}${OFFICIAL_LOGO_PATH}`,
+          },
+        },
+      },
+    ];
+  }, [article, origin, pageUrl, siteSettings.siteName]);
+
+  useDocumentSeo({
+    title: article
+      ? `${article.seoTitle || article.title} — ${siteSettings.siteName}`
+      : `Artikel Tidak Ditemukan — ${siteSettings.siteName}`,
+    description: article?.seoDescription || article?.excerpt || siteSettings.description,
+    canonicalPath: `/berita/${article?.slug || slug}`,
+    ogImage: article?.ogImageUrl || article?.featuredImageUrl,
+    ogType: 'article',
+    noindex: !article,
+    jsonLd,
+  });
+
+  if (loading) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-4">
+        <div className="h-5 w-48 bg-slate-200 rounded animate-pulse" />
+        <div className="h-10 w-full bg-slate-200 rounded animate-pulse" />
+        <div className="aspect-[16/9] w-full bg-slate-200 rounded animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!article) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-20 text-center">
+        <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#B52335] font-semibold mb-2">
+          404 · Tidak Ditemukan
+        </p>
+        <h1 className="font-editorial text-3xl font-bold text-[#081B3A] mb-3">
+          Artikel Tidak Tersedia
+        </h1>
+        <p className="text-sm text-[#64748B] mb-8">
+          Berita yang Anda cari tidak ditemukan atau belum diterbitkan secara publik.
+        </p>
+        <AppLink
+          href="/"
+          className="inline-block px-5 py-2.5 bg-[#081B3A] text-white text-sm font-semibold rounded hover:bg-[#0f2b57]"
+        >
+          Kembali ke Beranda
+        </AppLink>
+      </div>
+    );
+  }
+
+  const safeBody = sanitizeArticleHtml(article.contentHtml);
+  const related = allPublished
+    .filter((a) => a.id !== article.id && a.categorySlug === article.categorySlug)
+    .slice(0, 3);
+  const latest = allPublished.filter((a) => a.id !== article.id).slice(0, 4);
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(pageUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard fallback unavailable
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: article.title,
+          text: article.excerpt,
+          url: pageUrl,
+        });
+      } catch {
+        // User cancelled share sheet
+      }
+    } else {
+      await handleCopyLink();
+    }
+  };
+
+  return (
+    <article className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      {/* Breadcrumb */}
+      <nav aria-label="Breadcrumb" className="text-xs text-[#64748B] mb-6 flex flex-wrap items-center gap-2">
+        <AppLink href="/" className="hover:text-[#081B3A]">
+          Beranda
+        </AppLink>
+        <span aria-hidden="true">/</span>
+        <AppLink href={`/kategori/${article.categorySlug}`} className="hover:text-[#081B3A] font-medium">
+          {article.categoryName}
+        </AppLink>
+        <span aria-hidden="true">/</span>
+        <span className="text-[#172033] truncate max-w-xs sm:max-w-md">{article.title}</span>
+      </nav>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <div className="lg:col-span-8">
+          <header className="mb-6">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-3">
+              <AppLink
+                href={`/kategori/${article.categorySlug}`}
+                className="font-semibold uppercase tracking-wider text-[#B52335] hover:underline"
+              >
+                {article.categoryName}
+              </AppLink>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-[#081B3A]">
+                {getContentOriginLabel(article.contentOrigin)}
+              </span>
+            </div>
+
+            <h1 className="font-editorial text-3xl sm:text-4xl font-bold leading-tight text-[#081B3A] text-balance mb-3">
+              {article.title}
+            </h1>
+
+            {article.subtitle && (
+              <p className="text-lg text-[#64748B] leading-relaxed mb-4">
+                {article.subtitle}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-4 py-4 border-t border-b border-slate-200 text-xs text-[#64748B]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>Oleh</span>
+                <AppLink
+                  href={`/penulis/${article.authorSlug}`}
+                  className="font-semibold text-[#081B3A] hover:underline"
+                >
+                  {article.authorName}
+                </AppLink>
+                <span aria-hidden="true">·</span>
+                <time className="font-mono-tabular">
+                  Terbit: {formatWibDate(article.publishedAt || article.createdAt, { includeTime: true })}
+                </time>
+                <span aria-hidden="true">·</span>
+                <span>{article.readingTimeMinutes} menit baca</span>
+              </div>
+
+              {/* Share Buttons */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleNativeShare}
+                  aria-label="Bagikan artikel"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A] transition-colors"
+                >
+                  <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Bagikan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  aria-label="Salin tautan artikel"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A] transition-colors"
+                >
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{copied ? 'Tersalin' : 'Salin'}</span>
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(`${article.title} ${pageUrl}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A]"
+                >
+                  WhatsApp
+                </a>
+                <a
+                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(article.title)}&url=${encodeURIComponent(pageUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A]"
+                >
+                  X
+                </a>
+              </div>
+            </div>
+          </header>
+
+          {article.featuredImageUrl && (
+            <figure className="mb-8">
+              <SafeImage
+                src={article.featuredImageUrl}
+                alt={article.featuredImageAlt || article.title}
+                fallbackTitle={article.title}
+                aspectClass="aspect-[16/9]"
+                containerClassName="rounded-md border border-slate-200"
+                priority
+              />
+              {article.featuredImageCaption && (
+                <figcaption className="text-xs text-[#64748B] italic mt-2">
+                  {article.featuredImageCaption}
+                </figcaption>
+              )}
+            </figure>
+          )}
+
+          {/* Sanitized Article Body */}
+          <div
+            className="editorial-prose"
+            dangerouslySetInnerHTML={{ __html: safeBody }}
+          />
+
+          {article.sourceAttribution && (
+            <div className="mt-8 pt-4 border-t border-slate-200 text-xs text-[#64748B]">
+              <span className="font-semibold text-[#172033]">Sumber / Keterangan:</span>{' '}
+              {article.sourceAttribution}
+            </div>
+          )}
+
+          {article.tagSlugs.length > 0 && (
+            <div className="mt-6 pt-4 border-t border-slate-200 flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-[#081B3A]">Topik Terkait:</span>
+              {article.tagSlugs.map((tagSlug, idx) => (
+                <AppLink
+                  key={tagSlug}
+                  href={`/tag/${tagSlug}`}
+                  className="text-[#081B3A] hover:text-[#B52335] underline underline-offset-4"
+                >
+                  #{article.tagNames[idx] || tagSlug}
+                </AppLink>
+              ))}
+            </div>
+          )}
+
+          {/* Related Articles */}
+          {related.length > 0 && (
+            <section className="mt-12 pt-8 border-t border-slate-200">
+              <h2 className="font-editorial text-2xl font-bold text-[#081B3A] mb-5">
+                Berita Terkait
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                {related.map((rel) => (
+                  <article key={rel.id}>
+                    <AppLink href={`/berita/${rel.slug}`} className="block mb-2.5">
+                      <SafeImage
+                        src={rel.featuredImageUrl}
+                        alt={rel.featuredImageAlt || rel.title}
+                        fallbackTitle={rel.title}
+                        aspectClass="aspect-[4/3]"
+                        containerClassName="rounded border border-slate-200"
+                      />
+                    </AppLink>
+                    <h3 className="font-editorial text-base font-bold leading-snug text-[#172033]">
+                      <AppLink
+                        href={`/berita/${rel.slug}`}
+                        className="hover:text-[#B52335]"
+                      >
+                        {rel.title}
+                      </AppLink>
+                    </h3>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Sidebar */}
+        <aside className="lg:col-span-4 space-y-6">
+          <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5">
+            <h2 className="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-4 border-b border-slate-300">
+              Berita Terbaru
+            </h2>
+            <ul className="divide-y divide-slate-200">
+              {latest.map((item) => (
+                <li key={item.id} className="py-3 first:pt-0 last:pb-0">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#B52335] block mb-1">
+                    {item.categoryName}
+                  </span>
+                  <AppLink
+                    href={`/berita/${item.slug}`}
+                    className="text-sm font-semibold text-[#172033] hover:text-[#B52335] leading-snug block"
+                  >
+                    {item.title}
+                  </AppLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </article>
+  );
+}

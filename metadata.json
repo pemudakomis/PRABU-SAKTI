@@ -1,0 +1,6 @@
+{
+  "name": "PRABU SAKTI — Portal Berita & Aksi Sosial",
+  "description": "Portal berita digital independen dan publikasi kegiatan sosial PRABU SAKTI PEDULI dengan standar redaksi terverifikasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

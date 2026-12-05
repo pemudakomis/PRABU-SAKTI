@@ -1,0 +1,7 @@
+# Asumsi & Placeholder Terkonfigurasi (ASSUMPTIONS)
+
+1. **Aset Logo Transparan**: Logo yang dilampirkan berlatar belakang hitam pekat. Sesuai spesifikasi, latar tidak dihapus paksa agar tidak bergerigi, dan dipasang di atas panel navy gelap (`#081B3A`). Pengelola dapat mengganti aset dengan PNG/SVG berlatar transparan di kemudian hari tanpa mengubah struktur komponen.
+2. **Data Organisasi & Redaksi**: Profil lengkap organisasi, sejarah, badan hukum, alamat kantor resmi, nomor telepon, serta susunan dewan redaksi belum diberikan sehingga diisi dengan penanda jelas `[ISI OLEH PENGELOLA]` yang dapat disunting langsung dari menu **Halaman** dan **Redaksi** pada dashboard admin.
+3. **Domain Produksi & Integrasi Eksternal**: Variabel `APP_URL`, `VITE_SITE_URL`, `VITE_GA_ID`, `VITE_GOOGLE_SITE_VERIFICATION`, `CLOUDINARY_*`, dan `CRON_SECRET` disiapkan di `.env.example` agar mudah diisi saat deployment produksi.
+4. **Data Awal `[CONTOH]`**: Selama koleksi Firestore belum diisi dari dashboard, portal publik menampilkan katalog contoh berlabel `[CONTOH]` secara deterministik tanpa menyebut tokoh atau lembaga nyata dan tanpa angka kunjungan fiktif.
+5. **Super Admin Awal**: Akun Google pengelola sesi saat ini (`maidahermawan5@gmail.com`) ditetapkan sebagai bootstrapped Super Admin di `firestore.rules` (dengan syarat `email_verified == true`), dan dapat mengelola role `ADMINISTRATOR`, `EDITOR`, serta `AUTHOR` melalui dashboard Pengguna.

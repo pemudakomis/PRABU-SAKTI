@@ -1,0 +1,394 @@
+{
+  "entities": {
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Server-verified staff RBAC assignment stored separately from PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMINISTRATOR", "EDITOR", "AUTHOR"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII isolated to owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Author": {
+      "title": "Author",
+      "description": "Public newsroom author profile linked to articles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 120, "pattern": "^[a-z0-9-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "roleTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "bio": { "type": "string", "maxLength": 1000 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "userUid": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "roleTitle", "active", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Hierarchical editorial category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 500 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "menuOrder": { "type": "number" },
+        "inMoreMenu": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "menuOrder", "inMoreMenu", "createdAt", "updatedAt"]
+    },
+    "Tag": {
+      "title": "Tag",
+      "description": "Editorial topic tag.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "createdAt", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "News article with workflow status, SEO fields, and editorial origin tag.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 180, "pattern": "^[a-z0-9-]+$" },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "excerpt": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "contentHtml": { "type": "string", "minLength": 20, "maxLength": 200000 },
+        "contentJson": { "type": "string", "maxLength": 250000 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "categorySlug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tagSlugs": { "type": "array" },
+        "tagNames": { "type": "array" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorSlug": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "featuredImageUrl": { "type": "string", "maxLength": 600 },
+        "featuredImageAlt": { "type": "string", "maxLength": 250 },
+        "featuredImageCaption": { "type": "string", "maxLength": 300 },
+        "sourceAttribution": { "type": "string", "maxLength": 200 },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "focusKeyword": { "type": "string", "maxLength": 100 },
+        "canonicalUrl": { "type": "string", "maxLength": 500 },
+        "ogImageUrl": { "type": "string", "maxLength": 600 },
+        "contentOrigin": { "type": "string", "enum": ["NEWSROOM", "ORGANIZATION", "PARTNER"] },
+        "status": { "type": "string", "enum": ["DRAFT", "PENDING_REVIEW", "SCHEDULED", "PUBLISHED", "ARCHIVED"] },
+        "isBreaking": { "type": "boolean" },
+        "breakingUntil": { "type": "string", "format": "date-time" },
+        "isFeatured": { "type": "boolean" },
+        "isHeadline": { "type": "boolean" },
+        "isSample": { "type": "boolean" },
+        "readingTimeMinutes": { "type": "number" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "scheduledAt": { "type": "string", "format": "date-time" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "title", "slug", "excerpt", "contentHtml", "categoryId", "categorySlug", "categoryName",
+        "authorId", "authorUid", "authorName", "authorSlug", "contentOrigin", "status",
+        "isBreaking", "isFeatured", "isHeadline", "readingTimeMinutes", "createdAt", "updatedAt"
+      ]
+    },
+    "ArticleRevision": {
+      "title": "ArticleRevision",
+      "description": "Immutable editorial revision snapshot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "articleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "excerpt": { "type": "string", "maxLength": 500 },
+        "contentHtml": { "type": "string", "maxLength": 200000 },
+        "editorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "editorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "articleId", "title", "contentHtml", "editorUid", "editorName", "createdAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Validated image or PDF media asset metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 200000 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp", "image/avif", "application/pdf"] },
+        "sizeBytes": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "altText": { "type": "string", "maxLength": 250 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "filename", "url", "mimeType", "sizeBytes", "altText", "uploadedByUid", "createdAt"]
+    },
+    "SocialProgram": {
+      "title": "SocialProgram",
+      "description": "PRABU SAKTI PEDULI umbrella program.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 120, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "coverImageUrl": { "type": "string", "maxLength": 600 },
+        "coverImageAlt": { "type": "string", "maxLength": 250 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "slug", "description", "active", "createdAt", "updatedAt"]
+    },
+    "SocialActivity": {
+      "title": "SocialActivity",
+      "description": "PRABU SAKTI PEDULI field activity with privacy consent verification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "programId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "programTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "title": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 160, "pattern": "^[a-z0-9-]+$" },
+        "assistanceType": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "activityDate": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "descriptionHtml": { "type": "string", "minLength": 10, "maxLength": 50000 },
+        "reportSummary": { "type": "string", "maxLength": 2000 },
+        "reportPdfUrl": { "type": "string", "maxLength": 600 },
+        "beneficiaryCount": { "type": "number" },
+        "beneficiaryVerified": { "type": "boolean" },
+        "publicationConsentConfirmed": { "type": "boolean" },
+        "coverImageUrl": { "type": "string", "maxLength": 600 },
+        "coverImageAlt": { "type": "string", "maxLength": 250 },
+        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"] },
+        "isSample": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "programId", "programTitle", "title", "slug", "assistanceType",
+        "activityDate", "region", "descriptionHtml", "beneficiaryVerified",
+        "publicationConsentConfirmed", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ArticleViewDaily": {
+      "title": "ArticleViewDaily",
+      "description": "Aggregated daily view counts without IP or PII.",
+      "type": "object",
+      "properties": {
+        "articleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "count": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["articleId", "dateKey", "count", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Editorial board member for Redaksi page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "roleTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "division": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "orderIndex": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "roleTitle", "division", "orderIndex", "active", "updatedAt"]
+    },
+    "ContentPage": {
+      "title": "ContentPage",
+      "description": "Editable institutional or policy page.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "contentHtml": { "type": "string", "minLength": 10, "maxLength": 100000 },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "contentHtml", "updatedAt"]
+    },
+    "RedirectRule": {
+      "title": "RedirectRule",
+      "description": "301 slug redirect entry created when published article slugs change.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromSlug": { "type": "string", "minLength": 2, "maxLength": 180, "pattern": "^[a-z0-9-]+$" },
+        "toSlug": { "type": "string", "minLength": 2, "maxLength": 180, "pattern": "^[a-z0-9-]+$" },
+        "statusCode": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromSlug", "toSlug", "statusCode", "active", "createdAt"]
+    },
+    "SiteSetting": {
+      "title": "SiteSetting",
+      "description": "Global site configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "siteName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 400 },
+        "organizationName": { "type": "string", "maxLength": 160 },
+        "contactAddress": { "type": "string", "maxLength": 300 },
+        "contactPhone": { "type": "string", "maxLength": 80 },
+        "copyrightText": { "type": "string", "maxLength": 200 },
+        "breakingBannerEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "siteName", "tagline", "description", "copyrightText", "breakingBannerEnabled", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact submission isolated to admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["NEW", "READ", "ARCHIVED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only administrative audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorEmail", "actorRole", "action", "targetType", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/roles/{uid}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "RBAC role records keyed by Firebase Auth UID."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user PII profile isolated to owner and admins."
+    },
+    "/authors/{authorId}": {
+      "schema": { "$ref": "#/entities/Author" },
+      "description": "Newsroom author profiles."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Editorial categories."
+    },
+    "/tags/{tagId}": {
+      "schema": { "$ref": "#/entities/Tag" },
+      "description": "Editorial tags."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "News articles with status workflow and origin labeling."
+    },
+    "/articles/{articleId}/revisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/ArticleRevision" },
+      "description": "Immutable article revision history."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "Media library catalog."
+    },
+    "/socialPrograms/{programId}": {
+      "schema": { "$ref": "#/entities/SocialProgram" },
+      "description": "PRABU SAKTI PEDULI social programs."
+    },
+    "/socialActivities/{activityId}": {
+      "schema": { "$ref": "#/entities/SocialActivity" },
+      "description": "PRABU SAKTI PEDULI field activities."
+    },
+    "/articleViewDaily/{viewId}": {
+      "schema": { "$ref": "#/entities/ArticleViewDaily" },
+      "description": "Aggregated daily article view counters without IP/PII."
+    },
+    "/staffMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Editorial masthead directory."
+    },
+    "/contentPages/{slug}": {
+      "schema": { "$ref": "#/entities/ContentPage" },
+      "description": "Editable static policy and institutional pages."
+    },
+    "/redirects/{redirectId}": {
+      "schema": { "$ref": "#/entities/RedirectRule" },
+      "description": "301 slug redirects."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSetting" },
+      "description": "Global site settings."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact form submissions."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit logs."
+    }
+  }
+}
