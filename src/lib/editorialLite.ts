@@ -200,3 +200,149 @@ export function estimateDataUrlBytes(dataUrl: string): number {
   return Math.max(1, Math.floor((b64.length * 3) / 4) - padding);
 }
 
+const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
+const VALID_SLUG_RE = /^[a-z0-9-]+$/;
+const VALID_LOCAL_IMAGE_RE = /^\/[a-zA-Z0-9._\-/]+$/;
+const VALID_HTTPS_IMAGE_RE = /^https:\/\/[^\s]+$/;
+const COMPACT_DATA_IMAGE_PREFIXES = [
+  'data:image/jpeg;base64,',
+  'data:image/png;base64,',
+  'data:image/webp;base64,',
+  'data:image/avif;base64,',
+];
+
+export function isValidImageReferenceClient(url: string): boolean {
+  if (!url) return false;
+  if (url.length >= 1 && url.length <= 600 && VALID_LOCAL_IMAGE_RE.test(url)) {
+    return true;
+  }
+  if (url.length >= 10 && url.length <= 1000 && VALID_HTTPS_IMAGE_RE.test(url)) {
+    return true;
+  }
+  if (url.length >= 30 && url.length <= 200000) {
+    return COMPACT_DATA_IMAGE_PREFIXES.some((prefix) => url.startsWith(prefix));
+  }
+  return false;
+}
+
+export function validateArticlePayloadForFirestore(input: {
+  id: string;
+  title: string;
+  slug: string;
+  subtitle?: string | null;
+  excerpt: string;
+  contentHtml: string;
+  contentJson?: string | null;
+  categoryId: string;
+  categorySlug: string;
+  categoryName: string;
+  tagSlugs: string[];
+  tagNames: string[];
+  authorId: string;
+  authorUid: string;
+  authorName: string;
+  authorSlug: string;
+  featuredImageUrl?: string | null;
+  featuredImageAlt?: string | null;
+  featuredImageCaption?: string | null;
+  sourceAttribution?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  focusKeyword?: string | null;
+  canonicalUrl?: string | null;
+  ogImageUrl?: string | null;
+  readingTimeMinutes: number;
+}): string | null {
+  if (!input.id || input.id.length > 128 || !VALID_ID_RE.test(input.id)) {
+    return 'ID artikel tidak valid.';
+  }
+  if (input.title.length < 5 || input.title.length > 200) {
+    return 'Judul berita harus antara 5 hingga 200 karakter.';
+  }
+  if (input.slug.length < 2 || input.slug.length > 180 || !VALID_SLUG_RE.test(input.slug)) {
+    return 'Slug URL harus 2–180 karakter dan hanya berisi huruf kecil, angka, serta tanda hubung.';
+  }
+  if (input.subtitle && input.subtitle.length > 300) {
+    return 'Subjudul maksimal 300 karakter.';
+  }
+  if (input.excerpt.length < 10 || input.excerpt.length > 500) {
+    return 'Ringkasan berita (excerpt) harus antara 10 hingga 500 karakter.';
+  }
+  if (input.contentHtml.length < 20 || input.contentHtml.length > 200000) {
+    return 'Isi berita harus antara 20 hingga 200.000 karakter.';
+  }
+  if (input.contentJson && input.contentJson.length > 250000) {
+    return 'Data editor melebihi batas maksimal 250.000 karakter.';
+  }
+  if (!input.categoryId || input.categoryId.length > 128 || !VALID_ID_RE.test(input.categoryId)) {
+    return 'ID kategori tidak valid.';
+  }
+  if (
+    input.categorySlug.length < 2 ||
+    input.categorySlug.length > 180 ||
+    !VALID_SLUG_RE.test(input.categorySlug)
+  ) {
+    return 'Slug kategori tidak valid.';
+  }
+  if (!input.categoryName || input.categoryName.length > 80) {
+    return 'Nama kategori harus 1–80 karakter.';
+  }
+  if (input.tagSlugs.length > 15 || input.tagNames.length > 15) {
+    return 'Maksimal 15 tag topik per artikel.';
+  }
+  if (input.tagSlugs.length > 0 && input.tagSlugs[0].length > 80) {
+    return 'Slug tag maksimal 80 karakter.';
+  }
+  if (input.tagNames.length > 0 && input.tagNames[0].length > 80) {
+    return 'Nama tag maksimal 80 karakter.';
+  }
+  if (!input.authorId || input.authorId.length > 128 || !VALID_ID_RE.test(input.authorId)) {
+    return 'ID penulis tidak valid.';
+  }
+  if (!input.authorUid || input.authorUid.length > 128 || !VALID_ID_RE.test(input.authorUid)) {
+    return 'UID penulis tidak valid.';
+  }
+  if (!input.authorName || input.authorName.length > 120) {
+    return 'Nama penulis harus 1–120 karakter.';
+  }
+  if (
+    input.authorSlug.length < 2 ||
+    input.authorSlug.length > 180 ||
+    !VALID_SLUG_RE.test(input.authorSlug)
+  ) {
+    return 'Slug penulis tidak valid (periksa profil penulis di menu Penulis).';
+  }
+  if (input.featuredImageUrl && !isValidImageReferenceClient(input.featuredImageUrl)) {
+    return 'URL gambar utama tidak valid. Gunakan https://..., path lokal (/...), atau gambar dari Media Library.';
+  }
+  if (input.featuredImageAlt && input.featuredImageAlt.length > 250) {
+    return 'Alt text gambar utama maksimal 250 karakter.';
+  }
+  if (input.featuredImageCaption && input.featuredImageCaption.length > 300) {
+    return 'Keterangan foto maksimal 300 karakter.';
+  }
+  if (input.sourceAttribution && input.sourceAttribution.length > 200) {
+    return 'Sumber / atribusi berita maksimal 200 karakter.';
+  }
+  if (input.seoTitle && input.seoTitle.length > 120) {
+    return 'SEO Title maksimal 120 karakter.';
+  }
+  if (input.seoDescription && input.seoDescription.length > 320) {
+    return 'Meta Description maksimal 320 karakter.';
+  }
+  if (input.focusKeyword && input.focusKeyword.length > 100) {
+    return 'Focus keyword maksimal 100 karakter.';
+  }
+  if (input.canonicalUrl && input.canonicalUrl.length > 500) {
+    return 'Canonical URL maksimal 500 karakter.';
+  }
+  if (input.ogImageUrl && !isValidImageReferenceClient(input.ogImageUrl)) {
+    return 'URL OG Image tidak valid.';
+  }
+  if (input.readingTimeMinutes < 1 || input.readingTimeMinutes > 180) {
+    return 'Estimasi waktu baca harus antara 1 hingga 180 menit.';
+  }
+  return null;
+}
+
+

@@ -46,6 +46,14 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/roles/$(request.auth.uid)).data;
     }
 
+    function hasActiveRoleIn(allowedRoles) {
+      return isBootstrappedSuperAdmin() || (
+        hasRoleDoc() &&
+        roleDoc().active == true &&
+        roleDoc().role in allowedRoles
+      );
+    }
+
     function isActiveStaff() {
       return isBootstrappedSuperAdmin() || (hasRoleDoc() && roleDoc().active == true);
     }
@@ -57,23 +65,23 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isActiveStaff() && currentRole() == 'SUPER_ADMIN';
+      return hasActiveRoleIn(['SUPER_ADMIN']);
     }
 
     function isAdmin() {
-      return isActiveStaff() && currentRole() in ['SUPER_ADMIN', 'ADMINISTRATOR'];
+      return hasActiveRoleIn(['SUPER_ADMIN', 'ADMINISTRATOR']);
     }
 
     function isEditorialLead() {
-      return isActiveStaff() && currentRole() in ['SUPER_ADMIN', 'ADMINISTRATOR', 'PEMIMPIN_REDAKSI'];
+      return hasActiveRoleIn(['SUPER_ADMIN', 'ADMINISTRATOR', 'PEMIMPIN_REDAKSI']);
     }
 
     function isEditor() {
-      return isActiveStaff() && currentRole() in ['SUPER_ADMIN', 'ADMINISTRATOR', 'PEMIMPIN_REDAKSI', 'EDITOR'];
+      return hasActiveRoleIn(['SUPER_ADMIN', 'ADMINISTRATOR', 'PEMIMPIN_REDAKSI', 'EDITOR']);
     }
 
     function isAuthor() {
-      return isActiveStaff() && currentRole() in ['SUPER_ADMIN', 'ADMINISTRATOR', 'PEMIMPIN_REDAKSI', 'EDITOR', 'AUTHOR'];
+      return hasActiveRoleIn(['SUPER_ADMIN', 'ADMINISTRATOR', 'PEMIMPIN_REDAKSI', 'EDITOR', 'AUTHOR']);
     }
 
     function optionalString(data, key, maxLen) {
@@ -239,10 +247,21 @@ service cloud.firestore {
         data.createdAt is timestamp && data.createdAt == request.time;
     }
 
+    function isValidCompactDataImageUrl(url) {
+      return url is string &&
+        url.size() >= 30 &&
+        url.size() <= 200000 && (
+          url[0:23] == 'data:image/jpeg;base64,' ||
+          url[0:22] == 'data:image/png;base64,' ||
+          url[0:23] == 'data:image/webp;base64,' ||
+          url[0:23] == 'data:image/avif;base64,'
+        );
+    }
+
     function isValidMediaUrl(url) {
       return url is string && (
         (url.size() >= 10 && url.size() <= 1000 && url.matches('^https://[^\\s]+$')) ||
-        (url.size() >= 30 && url.size() <= 200000 && url.matches('^data:image/(jpeg|png|webp|avif);base64,[A-Za-z0-9+/=]+$'))
+        isValidCompactDataImageUrl(url)
       );
     }
 
@@ -250,7 +269,7 @@ service cloud.firestore {
       return url is string && (
         (url.size() >= 1 && url.size() <= 600 && url.matches('^/[a-zA-Z0-9._\\-/]+$')) ||
         (url.size() >= 10 && url.size() <= 1000 && url.matches('^https://[^\\s]+$')) ||
-        (url.size() >= 30 && url.size() <= 200000 && url.matches('^data:image/(jpeg|png|webp|avif);base64,[A-Za-z0-9+/=]+$'))
+        isValidCompactDataImageUrl(url)
       );
     }
 
@@ -528,17 +547,22 @@ service cloud.firestore {
         isEditor() ||
         (isAuthor() && resource.data.authorUid == request.auth.uid)
       );
-      allow create: if isValidId(articleId) && isAuthor() && isValidArticle(incoming()) &&
+      allow create: if isSignedIn() &&
+        isValidId(articleId) &&
+        isValidArticle(incoming()) &&
         incoming().id == articleId &&
         incoming().createdAt == request.time && (
           isEditor() ||
-          (incoming().authorUid == request.auth.uid && incoming().status in ['DRAFT', 'PENDING_REVIEW'])
+          (isAuthor() && incoming().authorUid == request.auth.uid && incoming().status in ['DRAFT', 'PENDING_REVIEW'])
         );
-      allow update: if isValidId(articleId) && isAuthor() && isValidArticle(incoming()) &&
+      allow update: if isSignedIn() &&
+        isValidId(articleId) &&
+        isValidArticle(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt && (
           isEditor() ||
           (
+            isAuthor() &&
             existing().authorUid == request.auth.uid &&
             incoming().authorUid == existing().authorUid &&
             existing().status in ['DRAFT', 'PENDING_REVIEW'] &&
@@ -556,11 +580,13 @@ service cloud.firestore {
           isEditor() ||
           (isAuthor() && get(/databases/$(database)/documents/articles/$(articleId)).data.authorUid == request.auth.uid)
         );
-        allow create: if isValidId(articleId) && isValidId(revisionId) && isAuthor() &&
+        allow create: if isSignedIn() &&
+          isValidId(articleId) &&
+          isValidId(revisionId) &&
           existsAfter(/databases/$(database)/documents/articles/$(articleId)) &&
           isValidArticleRevision(incoming(), articleId) && (
             isEditor() ||
-            getAfter(/databases/$(database)/documents/articles/$(articleId)).data.authorUid == request.auth.uid
+            (isAuthor() && getAfter(/databases/$(database)/documents/articles/$(articleId)).data.authorUid == request.auth.uid)
           );
         allow update, delete: if false;
       }

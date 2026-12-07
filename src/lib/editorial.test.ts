@@ -433,4 +433,51 @@ test('computeScaledImageDimensions, estimateDataUrlBytes, and imageUrlFieldSchem
   assert.equal(validateImageMagicBytes(pdfBytes, 'image/jpeg').valid, false);
 });
 
+test('validateArticlePayloadForFirestore enforces Firestore Rules constraints including compact data images', async () => {
+  const { isValidImageReferenceClient, validateArticlePayloadForFirestore } = await import('./editorial');
+
+  assert.equal(isValidImageReferenceClient('https://cdn.example.com/foto.jpg'), true);
+  assert.equal(isValidImageReferenceClient('/assets/prabu-logo-192.png'), true);
+  assert.equal(isValidImageReferenceClient(`data:image/webp;base64,${'A'.repeat(180000)}`), true);
+  assert.equal(isValidImageReferenceClient(`data:image/jpeg;base64,${'A'.repeat(205000)}`), false);
+  assert.equal(isValidImageReferenceClient('http://insecure.example.com/a.jpg'), false);
+
+  const basePayload = {
+    id: 'art-1796639634912-byer1',
+    title: 'Prabu Sakti Salurkan Bantuan Sembako dan Uang Tunai kepada Warga',
+    slug: 'prabu-sakti-salurkan-bantuan-sembako-dan-uang-tunai-kepada-warga',
+    subtitle: null,
+    excerpt: 'Ketapang, Kabupaten Sampang, kegiatan penyaluran bantuan sosial bagi masyarakat.',
+    contentHtml: '<p>SAMPANG, Prabu Sakti The Team menyalurkan paket sembako untuk warga.</p>',
+    contentJson: '{"type":"doc"}',
+    categoryId: 'cat-sosial',
+    categorySlug: 'sosial',
+    categoryName: 'Sosial',
+    tagSlugs: [],
+    tagNames: [],
+    authorId: 'author-redaksi-contoh',
+    authorUid: 'ic8SfaNRYZXQ2GiFXahUe5Btged2',
+    authorName: 'Tim Redaksi Prabu Sakti',
+    authorSlug: 'prabusakti',
+    featuredImageUrl: `data:image/webp;base64,${'A'.repeat(150000)}`,
+    featuredImageAlt: 'Penyaluran bantuan sosial di Sampang',
+    readingTimeMinutes: 2,
+  };
+
+  assert.equal(validateArticlePayloadForFirestore(basePayload), null);
+  assert.ok(
+    validateArticlePayloadForFirestore({ ...basePayload, authorSlug: 'INVALID_SLUG' }) !== null
+  );
+  assert.ok(
+    validateArticlePayloadForFirestore({
+      ...basePayload,
+      featuredImageUrl: 'http://insecure.example.com/photo.jpg',
+    }) !== null
+  );
+  assert.ok(
+    validateArticlePayloadForFirestore({ ...basePayload, contentHtml: '<p>Pendek</p>' }) !== null
+  );
+});
+
+
 

@@ -26,6 +26,7 @@ import {
   markArticleViewedToday,
   normalizeSlug,
   sanitizeArticleHtml,
+  validateArticlePayloadForFirestore,
 } from '../lib/editorial';
 import {
   DEFAULT_SITE_SETTING,
@@ -617,16 +618,87 @@ export async function saveArticle(params: {
   revisionSummary?: string;
 }): Promise<string> {
   const id = params.articleId || `art-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const cleanSlug = normalizeSlug(params.input.slug || params.input.title);
+  const cleanSlug = normalizeSlug(params.input.slug || params.input.title)
+    .slice(0, 180)
+    .replace(/-+$/g, '');
   const cleanHtml = sanitizeArticleHtml(params.input.contentHtml);
-  const readingTimeMinutes = estimateReadingTimeMinutes(cleanHtml);
+  const safeContentJson =
+    params.input.contentJson && params.input.contentJson.length <= 250000
+      ? params.input.contentJson
+      : null;
+  const readingTimeMinutes = Math.min(180, Math.max(1, estimateReadingTimeMinutes(cleanHtml)));
+  const safeEditorName =
+    (params.actor.displayName || params.actor.email || 'Editor').trim().slice(0, 120) || 'Editor';
 
-  const existingRedirectsSnap = await getDocs(query(collection(db, 'redirects'), limit(200)));
-  const existingRedirects = existingRedirectsSnap.docs.map((d) => ({
-    fromSlug: String(d.data().fromSlug ?? ''),
-    toSlug: String(d.data().toSlug ?? ''),
-    active: Boolean(d.data().active),
-  }));
+  const trimmedTitle = params.input.title.trim();
+  const trimmedSubtitle = params.input.subtitle?.trim() || null;
+  const trimmedExcerpt = params.input.excerpt.trim();
+  const trimmedFeaturedImageUrl = params.input.featuredImageUrl?.trim() || null;
+  const trimmedFeaturedImageAlt = params.input.featuredImageAlt?.trim() || null;
+  const trimmedFeaturedImageCaption = params.input.featuredImageCaption?.trim() || null;
+  const trimmedSourceAttribution = params.input.sourceAttribution?.trim() || null;
+  const trimmedSeoTitle = params.input.seoTitle?.trim() || null;
+  const trimmedSeoDescription = params.input.seoDescription?.trim() || null;
+  const trimmedFocusKeyword = params.input.focusKeyword?.trim() || null;
+  const trimmedCanonicalUrl = params.input.canonicalUrl?.trim() || null;
+  const trimmedOgImageUrl = params.input.ogImageUrl?.trim() || null;
+  const boundedTagSlugs = params.input.tagSlugs.slice(0, 15);
+  const boundedTagNames = params.input.tagNames.slice(0, 15);
+
+  const preflightError = validateArticlePayloadForFirestore({
+    id,
+    title: trimmedTitle,
+    slug: cleanSlug,
+    subtitle: trimmedSubtitle,
+    excerpt: trimmedExcerpt,
+    contentHtml: cleanHtml,
+    contentJson: safeContentJson,
+    categoryId: params.input.categoryId,
+    categorySlug: params.input.categorySlug,
+    categoryName: params.input.categoryName,
+    tagSlugs: boundedTagSlugs,
+    tagNames: boundedTagNames,
+    authorId: params.input.authorId,
+    authorUid: params.input.authorUid,
+    authorName: params.input.authorName,
+    authorSlug: params.input.authorSlug,
+    featuredImageUrl: trimmedFeaturedImageUrl,
+    featuredImageAlt: trimmedFeaturedImageAlt,
+    featuredImageCaption: trimmedFeaturedImageCaption,
+    sourceAttribution: trimmedSourceAttribution,
+    seoTitle: trimmedSeoTitle,
+    seoDescription: trimmedSeoDescription,
+    focusKeyword: trimmedFocusKeyword,
+    canonicalUrl: trimmedCanonicalUrl,
+    ogImageUrl: trimmedOgImageUrl,
+    readingTimeMinutes,
+  });
+  if (preflightError) {
+    throw new Error(preflightError);
+  }
+
+  const safeBreakingUntil =
+    params.input.breakingUntil && Number.isFinite(Date.parse(params.input.breakingUntil))
+      ? Timestamp.fromDate(new Date(params.input.breakingUntil))
+      : null;
+  const safeScheduledAt =
+    params.input.scheduledAt && Number.isFinite(Date.parse(params.input.scheduledAt))
+      ? Timestamp.fromDate(new Date(params.input.scheduledAt))
+      : null;
+
+  let existingRedirects: Array<{ fromSlug: string; toSlug: string; active: boolean }> = [];
+  if (params.articleId) {
+    try {
+      const existingRedirectsSnap = await getDocs(query(collection(db, 'redirects'), limit(200)));
+      existingRedirects = existingRedirectsSnap.docs.map((d) => ({
+        fromSlug: String(d.data().fromSlug ?? ''),
+        toSlug: String(d.data().toSlug ?? ''),
+        active: Boolean(d.data().active),
+      }));
+    } catch {
+      existingRedirects = [];
+    }
+  }
 
   try {
     const articleRef = doc(db, 'articles', id);
@@ -635,44 +707,40 @@ export async function saveArticle(params: {
         params.input.status === 'PUBLISHED' ? serverTimestamp() : null;
       await setDoc(articleRef, {
         id,
-        title: params.input.title.trim(),
+        title: trimmedTitle,
         slug: cleanSlug,
-        subtitle: params.input.subtitle?.trim() || null,
-        excerpt: params.input.excerpt.trim(),
+        subtitle: trimmedSubtitle,
+        excerpt: trimmedExcerpt,
         contentHtml: cleanHtml,
-        contentJson: params.input.contentJson || null,
+        contentJson: safeContentJson,
         categoryId: params.input.categoryId,
         categorySlug: params.input.categorySlug,
         categoryName: params.input.categoryName,
-        tagSlugs: params.input.tagSlugs.slice(0, 15),
-        tagNames: params.input.tagNames.slice(0, 15),
+        tagSlugs: boundedTagSlugs,
+        tagNames: boundedTagNames,
         authorId: params.input.authorId,
         authorUid: params.input.authorUid,
         authorName: params.input.authorName,
         authorSlug: params.input.authorSlug,
-        featuredImageUrl: params.input.featuredImageUrl?.trim() || null,
-        featuredImageAlt: params.input.featuredImageAlt?.trim() || null,
-        featuredImageCaption: params.input.featuredImageCaption?.trim() || null,
-        sourceAttribution: params.input.sourceAttribution?.trim() || null,
-        seoTitle: params.input.seoTitle?.trim() || null,
-        seoDescription: params.input.seoDescription?.trim() || null,
-        focusKeyword: params.input.focusKeyword?.trim() || null,
-        canonicalUrl: params.input.canonicalUrl?.trim() || null,
-        ogImageUrl: params.input.ogImageUrl?.trim() || null,
+        featuredImageUrl: trimmedFeaturedImageUrl,
+        featuredImageAlt: trimmedFeaturedImageAlt,
+        featuredImageCaption: trimmedFeaturedImageCaption,
+        sourceAttribution: trimmedSourceAttribution,
+        seoTitle: trimmedSeoTitle,
+        seoDescription: trimmedSeoDescription,
+        focusKeyword: trimmedFocusKeyword,
+        canonicalUrl: trimmedCanonicalUrl,
+        ogImageUrl: trimmedOgImageUrl,
         contentOrigin: params.input.contentOrigin,
         status: params.input.status,
         isBreaking: params.input.isBreaking,
-        breakingUntil: params.input.breakingUntil
-          ? Timestamp.fromDate(new Date(params.input.breakingUntil))
-          : null,
+        breakingUntil: safeBreakingUntil,
         isFeatured: params.input.isFeatured,
         isHeadline: params.input.isHeadline,
         isSample: false,
         readingTimeMinutes,
         publishedAt: publishedAtValue,
-        scheduledAt: params.input.scheduledAt
-          ? Timestamp.fromDate(new Date(params.input.scheduledAt))
-          : null,
+        scheduledAt: safeScheduledAt,
         deletedAt: null,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -710,44 +778,40 @@ export async function saveArticle(params: {
 
         const payload = {
           id,
-          title: params.input.title.trim(),
+          title: trimmedTitle,
           slug: cleanSlug,
-          subtitle: params.input.subtitle?.trim() || null,
-          excerpt: params.input.excerpt.trim(),
+          subtitle: trimmedSubtitle,
+          excerpt: trimmedExcerpt,
           contentHtml: cleanHtml,
-          contentJson: params.input.contentJson || null,
+          contentJson: safeContentJson,
           categoryId: params.input.categoryId,
           categorySlug: params.input.categorySlug,
           categoryName: params.input.categoryName,
-          tagSlugs: params.input.tagSlugs.slice(0, 15),
-          tagNames: params.input.tagNames.slice(0, 15),
+          tagSlugs: boundedTagSlugs,
+          tagNames: boundedTagNames,
           authorId: params.input.authorId,
           authorUid: prevData ? String(prevData.authorUid) : params.input.authorUid,
           authorName: params.input.authorName,
           authorSlug: params.input.authorSlug,
-          featuredImageUrl: params.input.featuredImageUrl?.trim() || null,
-          featuredImageAlt: params.input.featuredImageAlt?.trim() || null,
-          featuredImageCaption: params.input.featuredImageCaption?.trim() || null,
-          sourceAttribution: params.input.sourceAttribution?.trim() || null,
-          seoTitle: params.input.seoTitle?.trim() || null,
-          seoDescription: params.input.seoDescription?.trim() || null,
-          focusKeyword: params.input.focusKeyword?.trim() || null,
-          canonicalUrl: params.input.canonicalUrl?.trim() || null,
-          ogImageUrl: params.input.ogImageUrl?.trim() || null,
+          featuredImageUrl: trimmedFeaturedImageUrl,
+          featuredImageAlt: trimmedFeaturedImageAlt,
+          featuredImageCaption: trimmedFeaturedImageCaption,
+          sourceAttribution: trimmedSourceAttribution,
+          seoTitle: trimmedSeoTitle,
+          seoDescription: trimmedSeoDescription,
+          focusKeyword: trimmedFocusKeyword,
+          canonicalUrl: trimmedCanonicalUrl,
+          ogImageUrl: trimmedOgImageUrl,
           contentOrigin: params.input.contentOrigin,
           status: params.input.status,
           isBreaking: params.input.isBreaking,
-          breakingUntil: params.input.breakingUntil
-            ? Timestamp.fromDate(new Date(params.input.breakingUntil))
-            : null,
+          breakingUntil: safeBreakingUntil,
           isFeatured: params.input.isFeatured,
           isHeadline: params.input.isHeadline,
           isSample: false,
           readingTimeMinutes,
           publishedAt: publishedAtValue,
-          scheduledAt: params.input.scheduledAt
-            ? Timestamp.fromDate(new Date(params.input.scheduledAt))
-            : null,
+          scheduledAt: safeScheduledAt,
           deletedAt: null,
           createdAt: prevData ? prevData.createdAt : serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -756,34 +820,40 @@ export async function saveArticle(params: {
         tx.set(articleRef, payload);
       });
     }
+  } catch (error) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    const diag = `[id=${id}, slugLen=${cleanSlug.length}, titleLen=${trimmedTitle.length}, excerptLen=${trimmedExcerpt.length}, htmlLen=${cleanHtml.length}, jsonLen=${safeContentJson?.length ?? 0}, imgLen=${trimmedFeaturedImageUrl?.length ?? 0}, catId=${params.input.categoryId}, catSlug=${params.input.categorySlug}, authId=${params.input.authorId}, authUid=${params.input.authorUid}, authSlug=${params.input.authorSlug}, tags=${boundedTagSlugs.length}, status=${params.input.status}]`;
+    handleFirestoreError(new Error(`${rawMsg} ${diag}`), OperationType.WRITE, `articles/${id}`);
+  }
 
-    const revId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const revId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  try {
     await setDoc(doc(db, 'articles', id, 'revisions', revId), {
       id: revId,
       articleId: id,
-      title: params.input.title.trim(),
-      excerpt: params.input.excerpt.trim(),
+      title: trimmedTitle,
+      excerpt: trimmedExcerpt,
       contentHtml: cleanHtml,
       editorUid: params.actor.uid,
-      editorName: params.actor.displayName,
+      editorName: safeEditorName,
       summary: params.revisionSummary || (params.articleId ? 'Pembaruan artikel' : 'Pembuatan artikel'),
       createdAt: serverTimestamp(),
     });
-
-    await recordAuditLog({
-      actorUid: params.actor.uid,
-      actorEmail: params.actor.email,
-      actorRole: params.actor.role,
-      action: params.articleId ? 'ARTICLE_UPDATE' : 'ARTICLE_CREATE',
-      targetType: 'article',
-      targetId: id,
-      summary: `${params.input.status}: ${params.input.title.slice(0, 120)}`,
-    });
-
-    return id;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `articles/${id}`);
+    console.warn(`Article revision write skipped (${id}/${revId}):`, error);
   }
+
+  await recordAuditLog({
+    actorUid: params.actor.uid,
+    actorEmail: params.actor.email,
+    actorRole: params.actor.role,
+    action: params.articleId ? 'ARTICLE_UPDATE' : 'ARTICLE_CREATE',
+    targetType: 'article',
+    targetId: id,
+    summary: `${params.input.status}: ${params.input.title.slice(0, 120)}`,
+  });
+
+  return id;
 }
 
 export async function softDeleteArticle(

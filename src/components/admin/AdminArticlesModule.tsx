@@ -403,8 +403,13 @@ export function AdminArticleEditor({
       return;
     }
 
-    if (sanitizeArticleHtml(parsed.data.contentHtml).trim().length < 20) {
+    const cleanHtmlLen = sanitizeArticleHtml(parsed.data.contentHtml).trim().length;
+    if (cleanHtmlLen < 20) {
       setErrorMsg('Isi berita setelah sanitasi minimal 20 karakter. Mohon lengkapi isi artikel.');
+      return;
+    }
+    if (cleanHtmlLen > 200000) {
+      setErrorMsg('Isi berita melebihi batas maksimal 200.000 karakter Firestore. Ringkas konten atau hindari menempel gambar langsung di teks.');
       return;
     }
 
@@ -455,20 +460,22 @@ export function AdminArticleEditor({
           contentOrigin: parsed.data.contentOrigin,
           status: parsed.data.status,
           isBreaking: parsed.data.isBreaking,
-          breakingUntil: parsed.data.breakingUntil
-            ? new Date(parsed.data.breakingUntil).toISOString()
-            : null,
+          breakingUntil:
+            parsed.data.breakingUntil && Number.isFinite(Date.parse(parsed.data.breakingUntil))
+              ? new Date(parsed.data.breakingUntil).toISOString()
+              : null,
           isFeatured: parsed.data.isFeatured,
           isHeadline: parsed.data.isHeadline,
-          scheduledAt: parsed.data.scheduledAt
-            ? new Date(parsed.data.scheduledAt).toISOString()
-            : null,
+          scheduledAt:
+            parsed.data.scheduledAt && Number.isFinite(Date.parse(parsed.data.scheduledAt))
+              ? new Date(parsed.data.scheduledAt).toISOString()
+              : null,
         },
         actor: {
           uid: user.uid,
           email: user.email ?? '',
           role,
-          displayName: user.displayName ?? user.email ?? 'Editor',
+          displayName: user.displayName?.trim() || user.email || 'Editor',
         },
       });
       setStatus(effectiveStatus);

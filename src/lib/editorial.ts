@@ -10,10 +10,12 @@ import {
   hasViewedArticleToday,
   isBreakingActive,
   isSafeHttpUrl,
+  isValidImageReferenceClient,
   markArticleViewedToday,
   normalizeSlug,
   selectTickerArticles,
   stripHtmlTags,
+  validateArticlePayloadForFirestore,
 } from './editorialLite';
 
 export {
@@ -26,10 +28,12 @@ export {
   hasViewedArticleToday,
   isBreakingActive,
   isSafeHttpUrl,
+  isValidImageReferenceClient,
   markArticleViewedToday,
   normalizeSlug,
   selectTickerArticles,
   stripHtmlTags,
+  validateArticlePayloadForFirestore,
 };
 
 export type RbacAction =
