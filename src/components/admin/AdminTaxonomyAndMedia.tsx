@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, FileText, Trash2, Upload } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { normalizeSlug, validateImageMagicBytes } from '../../lib/editorial';
 import { categoryFormSchema, tagFormSchema } from '../../lib/validation';
@@ -452,9 +452,9 @@ export function AdminMediaLibraryPage() {
     if (!user || !role) return;
     setErrorMsg('');
 
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'application/pdf'];
     if (!allowed.includes(file.type)) {
-      setErrorMsg('Hanya format JPEG, PNG, WebP, dan AVIF yang diizinkan.');
+      setErrorMsg('Hanya format JPEG, PNG, WebP, AVIF, dan PDF yang diizinkan.');
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
@@ -462,6 +462,7 @@ export function AdminMediaLibraryPage() {
       return;
     }
 
+    const isPdf = file.type === 'application/pdf';
     setUploading(true);
     try {
       const buffer = await file.arrayBuffer();
@@ -471,24 +472,27 @@ export function AdminMediaLibraryPage() {
         throw new Error(localCheck.reason || 'Berkas gagal melewati pemeriksaan magic bytes.');
       }
 
-      // Verify complete image decodability before upload to prevent spoofed header payloads
-      const objectUrl = URL.createObjectURL(file);
-      const decodedDims = await new Promise<{ width: number; height: number }>((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          URL.revokeObjectURL(objectUrl);
-          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-            resolve({ width: img.naturalWidth, height: img.naturalHeight });
-          } else {
-            reject(new Error('Dimensi gambar tidak valid.'));
-          }
-        };
-        img.onerror = () => {
-          URL.revokeObjectURL(objectUrl);
-          reject(new Error('Berkas bukan gambar utuh yang dapat didekode oleh browser.'));
-        };
-        img.src = objectUrl;
-      });
+      // Verify complete image decodability before upload (skip for PDF)
+      let decodedDims = { width: 0, height: 0 };
+      if (!isPdf) {
+        const objectUrl = URL.createObjectURL(file);
+        decodedDims = await new Promise<{ width: number; height: number }>((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(objectUrl);
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              resolve({ width: img.naturalWidth, height: img.naturalHeight });
+            } else {
+              reject(new Error('Dimensi gambar tidak valid.'));
+            }
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Berkas bukan gambar utuh yang dapat didekode oleh browser.'));
+          };
+          img.src = objectUrl;
+        });
+      }
 
       // Server-side authenticated magic bytes + MIME consistency check
       const idToken = await user.getIdToken();
@@ -526,8 +530,9 @@ export function AdminMediaLibraryPage() {
         const formData = new FormData();
         formData.append('file', file);
         formData.append('upload_preset', uploadPreset);
+        const resourceType = isPdf ? 'raw' : 'image';
         const cloudRes = await fetch(
-          `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`,
+          `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resourceType}/upload`,
           {
             method: 'POST',
             body: formData,
@@ -548,6 +553,11 @@ export function AdminMediaLibraryPage() {
         width = Number(cloudJson.width ?? decodedDims.width);
         height = Number(cloudJson.height ?? decodedDims.height);
       } else {
+        if (isPdf) {
+          throw new Error(
+            'Unggahan dokumen PDF memerlukan konfigurasi Cloudinary (VITE_CLOUDINARY_CLOUD_NAME dan VITE_CLOUDINARY_UPLOAD_PRESET).'
+          );
+        }
         // Fallback: compact data URL for Firestore-backed preview when Cloudinary is not configured
         const dataUrl = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -611,8 +621,16 @@ export function AdminMediaLibraryPage() {
     <div className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-md p-5 space-y-4">
         <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
-          Unggah Media Tervalidasi (JPEG / PNG / WebP / AVIF · Maks 8 MB)
+          Unggah Media Tervalidasi (JPEG / PNG / WebP / AVIF / PDF · Maks 8 MB)
         </h2>
+        {(!import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || !import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET) && (
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
+            <span>
+              Cloudinary belum dikonfigurasi (<code>VITE_CLOUDINARY_CLOUD_NAME</code> / <code>VITE_CLOUDINARY_UPLOAD_PRESET</code>). Unggahan gambar memakai mode fallback data URL (maks ~190 KB) yang tidak dapat dipasang langsung sebagai URL gambar utama artikel (batas 600 karakter) dan unggahan PDF dinonaktifkan.
+            </span>
+          </div>
+        )}
         {errorMsg && (
           <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-[#B52335]">
             {errorMsg}
@@ -649,7 +667,7 @@ export function AdminMediaLibraryPage() {
           </span>
           <input
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/avif"
+            accept="image/jpeg,image/png,image/webp,image/avif,application/pdf"
             className="hidden"
             disabled={uploading}
             onChange={(e) => {
@@ -682,11 +700,23 @@ export function AdminMediaLibraryPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {filtered.map((item) => (
               <div key={item.id} className="border border-slate-200 rounded overflow-hidden flex flex-col">
-                <img
-                  src={item.url}
-                  alt={item.altText}
-                  className="w-full h-32 object-cover bg-slate-100"
-                />
+                {item.mimeType === 'application/pdf' ? (
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full h-32 bg-[#F4F5F7] flex flex-col items-center justify-center text-[#081B3A] hover:bg-slate-200 transition-colors"
+                  >
+                    <FileText className="h-8 w-8 text-[#B52335] mb-1" />
+                    <span className="text-[11px] font-mono-tabular font-semibold">PDF Dokumen</span>
+                  </a>
+                ) : (
+                  <img
+                    src={item.url}
+                    alt={item.altText}
+                    className="w-full h-32 object-cover bg-slate-100"
+                  />
+                )}
                 <div className="p-3 text-xs space-y-1 flex-1">
                   <p className="font-semibold text-[#081B3A] truncate">{item.altText}</p>
                   <p className="text-[#64748B] font-mono-tabular">

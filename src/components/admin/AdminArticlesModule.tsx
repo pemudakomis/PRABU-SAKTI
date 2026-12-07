@@ -372,6 +372,10 @@ export function AdminArticleEditor({
       setErrorMsg('Alt text wajib diisi apabila gambar utama dicantumkan.');
       return;
     }
+    if (featuredImageUrl.trim().startsWith('data:') && featuredImageUrl.trim().length > 600) {
+      setErrorMsg('URL gambar mode fallback (data URL) melebihi batas 600 karakter Firestore. Gunakan URL https:// (atau aktifkan Cloudinary di Vercel).');
+      return;
+    }
 
     const parsed = articleFormSchema.safeParse({
       title,
@@ -926,6 +930,22 @@ export function AdminArticleEditor({
               aria-label="Focus keyword"
               className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
             />
+            <div>
+              <label htmlFor="seo-canonical" className="block text-[11px] text-[#64748B] mb-1">
+                Canonical URL Kustom (Opsional)
+              </label>
+              <input
+                id="seo-canonical"
+                type="url"
+                value={canonicalUrl}
+                onChange={(e) => {
+                  setCanonicalUrl(e.target.value);
+                  setDirty(true);
+                }}
+                placeholder="https://prabusakti.vercel.app/berita/..."
+                className="w-full px-3 py-2 border border-slate-300 rounded text-xs font-mono-tabular"
+              />
+            </div>
           </div>
         </div>
       </div>

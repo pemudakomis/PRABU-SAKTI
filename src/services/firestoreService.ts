@@ -1050,6 +1050,51 @@ export async function saveSocialActivity(
   }
 }
 
+export async function deleteSocialProgram(
+  programId: string,
+  title: string,
+  actor: { uid: string; email: string; role: StaffRole }
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'socialPrograms', programId));
+    await recordAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'SOCIAL_PROGRAM_DELETE',
+      targetType: 'socialProgram',
+      targetId: programId,
+      summary: `Hapus program sosial: ${title}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `socialPrograms/${programId}`);
+  }
+}
+
+export async function softDeleteSocialActivity(
+  activity: SocialActivity,
+  actor: { uid: string; email: string; role: StaffRole }
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'socialActivities', activity.id), {
+      deletedAt: serverTimestamp(),
+      status: 'ARCHIVED',
+      updatedAt: serverTimestamp(),
+    });
+    await recordAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'SOCIAL_ACTIVITY_DELETE',
+      targetType: 'socialActivity',
+      targetId: activity.id,
+      summary: `Arsipkan/hapus kegiatan sosial: ${activity.title}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `socialActivities/${activity.id}`);
+  }
+}
+
 export async function fetchMediaLibrary(): Promise<MediaItem[]> {
   try {
     const snap = await getDocs(
@@ -1234,6 +1279,27 @@ export async function saveAuthor(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `authors/${author.id}`);
+  }
+}
+
+export async function deleteAuthor(
+  authorId: string,
+  name: string,
+  actor: { uid: string; email: string; role: StaffRole }
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'authors', authorId));
+    await recordAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'AUTHOR_DELETE',
+      targetType: 'author',
+      targetId: authorId,
+      summary: `Hapus penulis: ${name}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `authors/${authorId}`);
   }
 }
 

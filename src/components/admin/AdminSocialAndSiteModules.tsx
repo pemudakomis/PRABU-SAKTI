@@ -24,7 +24,9 @@ import {
   socialProgramFormSchema,
 } from '../../lib/validation';
 import {
+  deleteAuthor,
   deleteRedirectRule,
+  deleteSocialProgram,
   deleteStaffMember,
   fetchAdminSocialActivities,
   fetchAllContentPages,
@@ -44,6 +46,7 @@ import {
   saveSocialActivity,
   saveSocialProgram,
   saveStaffMember,
+  softDeleteSocialActivity,
   updateContactMessageStatus,
 } from '../../services/firestoreService';
 import { TiptapEditor } from './TiptapEditor';
@@ -63,17 +66,19 @@ import type {
 } from '../../types/editorial';
 
 export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () => void }) {
-  const { user, role } = useAuth();
+  const { user, role, can } = useAuth();
   const [programs, setPrograms] = useState<SocialProgram[]>([]);
   const [activities, setActivities] = useState<SocialActivity[]>([]);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Program form
+  const [editingProgId, setEditingProgId] = useState<string | null>(null);
   const [progTitle, setProgTitle] = useState('');
   const [progSlug, setProgSlug] = useState('');
   const [progDesc, setProgDesc] = useState('');
 
   // Activity form
+  const [editingActId, setEditingActId] = useState<string | null>(null);
   const [actProgramId, setActProgramId] = useState('');
   const [actTitle, setActTitle] = useState('');
   const [actSlug, setActSlug] = useState('');
@@ -82,6 +87,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
   const [actRegion, setActRegion] = useState('');
   const [actDescHtml, setActDescHtml] = useState('<p>Laporan kegiatan sosial lapangan.</p>');
   const [actSummary, setActSummary] = useState('');
+  const [actReportPdfUrl, setActReportPdfUrl] = useState('');
   const [actBeneficiaries, setActBeneficiaries] = useState('');
   const [actBeneficiaryVerified, setActBeneficiaryVerified] = useState(false);
   const [actConsentConfirmed, setActConsentConfirmed] = useState(false);
@@ -119,7 +125,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
     }
     await saveSocialProgram(
       {
-        id: `prog-${parsed.data.slug}`,
+        id: editingProgId || `prog-${parsed.data.slug}`,
         title: parsed.data.title,
         slug: parsed.data.slug,
         description: parsed.data.description,
@@ -127,6 +133,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       },
       { uid: user.uid, email: user.email ?? '', role }
     );
+    setEditingProgId(null);
     setProgTitle('');
     setProgSlug('');
     setProgDesc('');
@@ -155,6 +162,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       region: actRegion,
       descriptionHtml: actDescHtml,
       reportSummary: actSummary,
+      reportPdfUrl: actReportPdfUrl,
       beneficiaryCount: actBeneficiaries ? Number(actBeneficiaries) : null,
       beneficiaryVerified: actBeneficiaryVerified,
       publicationConsentConfirmed: actConsentConfirmed,
@@ -177,7 +185,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
     try {
       await saveSocialActivity(
         {
-          id: `act-${Date.now()}`,
+          id: editingActId || `act-${Date.now()}`,
           programId: prog.id,
           programTitle: prog.title,
           title: parsed.data.title,
@@ -187,6 +195,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
           region: parsed.data.region,
           descriptionHtml: parsed.data.descriptionHtml,
           reportSummary: parsed.data.reportSummary,
+          reportPdfUrl: parsed.data.reportPdfUrl,
           beneficiaryCount: parsed.data.beneficiaryCount ?? null,
           beneficiaryVerified: parsed.data.beneficiaryVerified,
           publicationConsentConfirmed: parsed.data.publicationConsentConfirmed,
@@ -197,11 +206,15 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
         { uid: user.uid, email: user.email ?? '', role }
       );
 
+      setEditingActId(null);
       setActTitle('');
       setActSlug('');
       setActType('');
       setActRegion('');
       setActSummary('');
+      setActReportPdfUrl('');
+      setActCoverUrl('');
+      setActCoverAlt('');
       setActBeneficiaries('');
       setActBeneficiaryVerified(false);
       setActConsentConfirmed(false);
@@ -254,13 +267,74 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
               className="w-full px-3 py-2 border border-slate-300 rounded"
               required
             />
-            <button
-              type="submit"
-              className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded"
-            >
-              Simpan Program
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded"
+              >
+                {editingProgId ? 'Perbarui Program' : 'Simpan Program'}
+              </button>
+              {editingProgId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProgId(null);
+                    setProgTitle('');
+                    setProgSlug('');
+                    setProgDesc('');
+                  }}
+                  className="px-3 py-2 border border-slate-300 rounded"
+                >
+                  Batal
+                </button>
+              )}
+            </div>
           </form>
+
+          {programs.length > 0 && (
+            <div className="pt-4 border-t border-slate-200 space-y-2">
+              <p className="font-semibold text-xs text-[#081B3A]">Daftar Program ({programs.length})</p>
+              <ul className="divide-y divide-slate-200 text-xs">
+                {programs.map((p) => (
+                  <li key={p.id} className="py-2 flex items-center justify-between gap-2">
+                    <span className="font-medium text-[#172033] truncate">{p.title}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProgId(p.id);
+                          setProgTitle(p.title);
+                          setProgSlug(p.slug);
+                          setProgDesc(p.description);
+                        }}
+                        className="text-[#081B3A] font-semibold hover:underline"
+                      >
+                        Edit
+                      </button>
+                      {can('manage_settings') && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!user || !role) return;
+                            await deleteSocialProgram(p.id, p.title, {
+                              uid: user.uid,
+                              email: user.email ?? '',
+                              role,
+                            });
+                            await load();
+                            onDatabaseMutated();
+                          }}
+                          className="text-[#B52335] font-semibold hover:underline"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         {/* Activity Form */}
@@ -354,7 +428,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
               className="w-full px-3 py-2 border border-slate-300 rounded"
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <input
                 type="text"
                 value={actCoverUrl}
@@ -367,6 +441,13 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                 value={actCoverAlt}
                 onChange={(e) => setActCoverAlt(e.target.value)}
                 placeholder="Alt text foto dokumentasi"
+                className="px-3 py-2 border border-slate-300 rounded"
+              />
+              <input
+                type="url"
+                value={actReportPdfUrl}
+                onChange={(e) => setActReportPdfUrl(e.target.value)}
+                placeholder="URL lampiran laporan PDF (opsional)"
                 className="px-3 py-2 border border-slate-300 rounded"
               />
             </div>
@@ -411,12 +492,36 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
               </span>
             </label>
 
-            <button
-              type="submit"
-              className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded"
-            >
-              Simpan Kegiatan Sosial
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded"
+              >
+                {editingActId ? 'Perbarui Kegiatan Sosial' : 'Simpan Kegiatan Sosial'}
+              </button>
+              {editingActId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingActId(null);
+                    setActTitle('');
+                    setActSlug('');
+                    setActType('');
+                    setActRegion('');
+                    setActSummary('');
+                    setActReportPdfUrl('');
+                    setActCoverUrl('');
+                    setActCoverAlt('');
+                    setActBeneficiaries('');
+                    setActBeneficiaryVerified(false);
+                    setActConsentConfirmed(false);
+                  }}
+                  className="px-3 py-2 border border-slate-300 rounded"
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
           </form>
         </div>
       </div>
@@ -430,6 +535,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
               <th className="px-4 py-3">Wilayah</th>
               <th className="px-4 py-3">Persetujuan</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
@@ -451,6 +557,50 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                   )}
                 </td>
                 <td className="px-4 py-3 font-mono-tabular font-semibold">{a.status}</td>
+                <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingActId(a.id);
+                      setActProgramId(a.programId);
+                      setActTitle(a.title);
+                      setActSlug(a.slug);
+                      setActType(a.assistanceType);
+                      setActDate(a.activityDate);
+                      setActRegion(a.region);
+                      setActDescHtml(a.descriptionHtml);
+                      setActSummary(a.reportSummary || '');
+                      setActReportPdfUrl(a.reportPdfUrl || '');
+                      setActCoverUrl(a.coverImageUrl || '');
+                      setActCoverAlt(a.coverImageAlt || '');
+                      setActBeneficiaries(
+                        typeof a.beneficiaryCount === 'number' ? String(a.beneficiaryCount) : ''
+                      );
+                      setActBeneficiaryVerified(a.beneficiaryVerified);
+                      setActConsentConfirmed(a.publicationConsentConfirmed);
+                      setActStatus(a.status);
+                    }}
+                    className="text-[#081B3A] font-semibold hover:underline"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!user || !role) return;
+                      await softDeleteSocialActivity(a, {
+                        uid: user.uid,
+                        email: user.email ?? '',
+                        role,
+                      });
+                      await load();
+                      onDatabaseMutated();
+                    }}
+                    className="text-[#B52335] font-semibold hover:underline"
+                  >
+                    Hapus
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -461,8 +611,9 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
 }
 
 export function AdminAuthorsPage() {
-  const { user, role } = useAuth();
+  const { user, role, can } = useAuth();
   const [authors, setAuthors] = useState<Author[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
@@ -479,7 +630,7 @@ export function AdminAuthorsPage() {
     const cleanSlug = normalizeSlug(slug || name);
     await saveAuthor(
       {
-        id: `auth-${cleanSlug}`,
+        id: editingId || `auth-${cleanSlug}`,
         slug: cleanSlug,
         name,
         roleTitle,
@@ -489,6 +640,7 @@ export function AdminAuthorsPage() {
       },
       { uid: user.uid, email: user.email ?? '', role }
     );
+    setEditingId(null);
     setName('');
     setSlug('');
     setRoleTitle('');
@@ -502,13 +654,15 @@ export function AdminAuthorsPage() {
         onSubmit={handleSubmit}
         className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-xs h-fit"
       >
-        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">Tambah Penulis</h2>
+        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
+          {editingId ? 'Edit Penulis' : 'Tambah Penulis'}
+        </h2>
         <input
           type="text"
           value={name}
           onChange={(e) => {
             setName(e.target.value);
-            setSlug(normalizeSlug(e.target.value));
+            if (!editingId) setSlug(normalizeSlug(e.target.value));
           }}
           placeholder="Nama penulis"
           className="w-full px-3 py-2 border border-slate-300 rounded"
@@ -537,9 +691,26 @@ export function AdminAuthorsPage() {
           placeholder="Biografi singkat penulis"
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
-        <button type="submit" className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded">
-          Simpan Penulis
-        </button>
+        <div className="flex gap-2">
+          <button type="submit" className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded">
+            {editingId ? 'Perbarui Penulis' : 'Simpan Penulis'}
+          </button>
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setName('');
+                setSlug('');
+                setRoleTitle('');
+                setBio('');
+              }}
+              className="px-3 py-2 border border-slate-300 rounded"
+            >
+              Batal
+            </button>
+          )}
+        </div>
       </form>
 
       <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-hidden">
@@ -549,6 +720,7 @@ export function AdminAuthorsPage() {
               <th className="px-4 py-3">Nama</th>
               <th className="px-4 py-3">Jabatan</th>
               <th className="px-4 py-3">Slug</th>
+              <th className="px-4 py-3 text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
@@ -557,6 +729,38 @@ export function AdminAuthorsPage() {
                 <td className="px-4 py-3 font-semibold text-[#081B3A]">{a.name}</td>
                 <td className="px-4 py-3">{a.roleTitle}</td>
                 <td className="px-4 py-3 font-mono-tabular text-[#64748B]">/{a.slug}</td>
+                <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(a.id);
+                      setName(a.name);
+                      setSlug(a.slug);
+                      setRoleTitle(a.roleTitle);
+                      setBio(a.bio || '');
+                    }}
+                    className="text-[#081B3A] font-semibold hover:underline"
+                  >
+                    Edit
+                  </button>
+                  {can('manage_settings') && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!user || !role) return;
+                        await deleteAuthor(a.id, a.name, {
+                          uid: user.uid,
+                          email: user.email ?? '',
+                          role,
+                        });
+                        await load();
+                      }}
+                      className="text-[#B52335] font-semibold hover:underline"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1311,6 +1515,7 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
   const { user, role } = useAuth();
   const [form, setForm] = useState<SiteSetting | null>(null);
   const [savedMsg, setSavedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     fetchSiteSettings().then(setForm);
@@ -1321,8 +1526,13 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !role) return;
+    setErrorMsg('');
+    setSavedMsg('');
     const parsed = siteSettingSchema.safeParse(form);
-    if (!parsed.success) return;
+    if (!parsed.success) {
+      setErrorMsg(parsed.error.issues[0]?.message || 'Periksa kembali isian pengaturan situs.');
+      return;
+    }
     await saveSiteSettings(
       { id: 'global', ...parsed.data },
       { uid: user.uid, email: user.email ?? '', role }
@@ -1339,6 +1549,11 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
       <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
         Pengaturan Identitas Situs
       </h2>
+      {errorMsg && (
+        <p role="alert" className="p-2.5 bg-red-50 border border-red-200 text-[#B52335] rounded">
+          {errorMsg}
+        </p>
+      )}
       {savedMsg && (
         <p className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded">
           {savedMsg}

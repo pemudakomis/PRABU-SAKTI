@@ -134,19 +134,20 @@ function AppShell() {
   const loadPublicData = useCallback(async () => {
     setPublicError(false);
     try {
-      const [settings, cats, arts, acts, views] = await Promise.all([
+      const [settings, cats, arts, acts] = await Promise.all([
         fetchPublicSiteSettings(),
         fetchPublicCategories(),
         fetchPublicPublishedArticles(),
         fetchPublicSocialActivities(),
-        fetchPublicArticleViewTotals(),
       ]);
       setSiteSettings(settings);
       setCategories(cats.items);
       setArticles(arts.items);
       setIsSampleData(arts.isFallback);
       setActivities(acts.items);
-      setViewTotals(views);
+      void fetchPublicArticleViewTotals()
+        .then((views) => setViewTotals(views))
+        .catch(() => undefined);
     } catch {
       setPublicError(true);
     } finally {
