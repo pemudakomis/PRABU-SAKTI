@@ -41,17 +41,37 @@ export const articleFormSchema = z.object({
   categoryId: z.string().min(1, 'Kategori wajib dipilih'),
   authorId: z.string().min(1, 'Penulis wajib dipilih'),
   featuredImageUrl: imageUrlFieldSchema,
-  featuredImageAlt: z.string().trim().max(250).optional(),
-  featuredImageCaption: z.string().trim().max(300).optional(),
-  sourceAttribution: z.string().trim().max(200).optional(),
+  featuredImageAlt: z
+    .string()
+    .trim()
+    .max(250, 'Alt text gambar utama maksimal 250 karakter')
+    .optional(),
+  featuredImageCaption: z
+    .string()
+    .trim()
+    .max(500, 'Keterangan foto (caption) maksimal 500 karakter')
+    .optional(),
+  sourceAttribution: z
+    .string()
+    .trim()
+    .max(200, 'Sumber / atribusi berita maksimal 200 karakter')
+    .optional(),
   seoTitle: z.string().trim().max(120, 'SEO Title maksimal 120 karakter').optional(),
   seoDescription: z
     .string()
     .trim()
     .max(320, 'Meta Description maksimal 320 karakter')
     .optional(),
-  focusKeyword: z.string().trim().max(100).optional(),
-  canonicalUrl: z.string().trim().max(500).optional(),
+  focusKeyword: z
+    .string()
+    .trim()
+    .max(100, 'Focus keyword maksimal 100 karakter')
+    .optional(),
+  canonicalUrl: z
+    .string()
+    .trim()
+    .max(500, 'Canonical URL maksimal 500 karakter')
+    .optional(),
   contentOrigin: z.enum(['NEWSROOM', 'ORGANIZATION', 'PARTNER']),
   status: z.enum(['DRAFT', 'PENDING_REVIEW', 'SCHEDULED', 'PUBLISHED', 'ARCHIVED']),
   isBreaking: z.boolean(),

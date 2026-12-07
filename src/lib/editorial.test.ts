@@ -477,6 +477,13 @@ test('validateArticlePayloadForFirestore enforces Firestore Rules constraints in
   assert.ok(
     validateArticlePayloadForFirestore({ ...basePayload, contentHtml: '<p>Pendek</p>' }) !== null
   );
+  assert.equal(
+    validateArticlePayloadForFirestore({ ...basePayload, featuredImageCaption: 'A'.repeat(420) }),
+    null
+  );
+  assert.ok(
+    validateArticlePayloadForFirestore({ ...basePayload, featuredImageCaption: 'A'.repeat(501) }) !== null
+  );
 });
 
 

@@ -822,7 +822,7 @@ export async function saveArticle(params: {
     }
   } catch (error) {
     const rawMsg = error instanceof Error ? error.message : String(error);
-    const diag = `[id=${id}, slugLen=${cleanSlug.length}, titleLen=${trimmedTitle.length}, excerptLen=${trimmedExcerpt.length}, htmlLen=${cleanHtml.length}, jsonLen=${safeContentJson?.length ?? 0}, imgLen=${trimmedFeaturedImageUrl?.length ?? 0}, catId=${params.input.categoryId}, catSlug=${params.input.categorySlug}, authId=${params.input.authorId}, authUid=${params.input.authorUid}, authSlug=${params.input.authorSlug}, tags=${boundedTagSlugs.length}, status=${params.input.status}]`;
+    const diag = `[id=${id}, slugLen=${cleanSlug.length}, titleLen=${trimmedTitle.length}, excerptLen=${trimmedExcerpt.length}, htmlLen=${cleanHtml.length}, jsonLen=${safeContentJson?.length ?? 0}, imgLen=${trimmedFeaturedImageUrl?.length ?? 0}, captionLen=${trimmedFeaturedImageCaption?.length ?? 0}, catId=${params.input.categoryId}, catSlug=${params.input.categorySlug}, authId=${params.input.authorId}, authUid=${params.input.authorUid}, authSlug=${params.input.authorSlug}, tags=${boundedTagSlugs.length}, status=${params.input.status}]`;
     handleFirestoreError(new Error(`${rawMsg} ${diag}`), OperationType.WRITE, `articles/${id}`);
   }
 

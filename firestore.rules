@@ -211,7 +211,7 @@ service cloud.firestore {
         isValidSlug(data.authorSlug) &&
         optionalImageReference(data, 'featuredImageUrl') &&
         optionalString(data, 'featuredImageAlt', 250) &&
-        optionalString(data, 'featuredImageCaption', 300) &&
+        optionalString(data, 'featuredImageCaption', 500) &&
         optionalString(data, 'sourceAttribution', 200) &&
         optionalString(data, 'seoTitle', 120) &&
         optionalString(data, 'seoDescription', 320) &&

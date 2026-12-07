@@ -101,7 +101,7 @@
         "authorSlug": { "type": "string", "minLength": 1, "maxLength": 120 },
         "featuredImageUrl": { "type": "string", "maxLength": 200000 },
         "featuredImageAlt": { "type": "string", "maxLength": 250 },
-        "featuredImageCaption": { "type": "string", "maxLength": 300 },
+        "featuredImageCaption": { "type": "string", "maxLength": 500 },
         "sourceAttribution": { "type": "string", "maxLength": 200 },
         "seoTitle": { "type": "string", "maxLength": 120 },
         "seoDescription": { "type": "string", "maxLength": 320 },

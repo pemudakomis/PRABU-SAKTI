@@ -318,8 +318,8 @@ export function validateArticlePayloadForFirestore(input: {
   if (input.featuredImageAlt && input.featuredImageAlt.length > 250) {
     return 'Alt text gambar utama maksimal 250 karakter.';
   }
-  if (input.featuredImageCaption && input.featuredImageCaption.length > 300) {
-    return 'Keterangan foto maksimal 300 karakter.';
+  if (input.featuredImageCaption && input.featuredImageCaption.length > 500) {
+    return 'Keterangan foto maksimal 500 karakter.';
   }
   if (input.sourceAttribution && input.sourceAttribution.length > 200) {
     return 'Sumber / atribusi berita maksimal 200 karakter.';

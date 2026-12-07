@@ -322,10 +322,17 @@ export function AdminArticleEditor({
           setContentOrigin(found.contentOrigin);
           setStatus(found.status);
           setIsBreaking(found.isBreaking);
-          setBreakingUntil(found.breakingUntil ? found.breakingUntil.slice(0, 16) : '');
+          const toLocalInput = (iso?: string | null) => {
+            if (!iso) return '';
+            const ms = Date.parse(iso);
+            if (!Number.isFinite(ms)) return '';
+            const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+            return d.toISOString().slice(0, 16);
+          };
+          setBreakingUntil(toLocalInput(found.breakingUntil));
           setIsFeatured(found.isFeatured);
           setIsHeadline(found.isHeadline);
-          setScheduledAt(found.scheduledAt ? found.scheduledAt.slice(0, 16) : '');
+          setScheduledAt(toLocalInput(found.scheduledAt));
           const revs = await fetchArticleRevisions(found.id);
           setRevisions(revs);
         }
@@ -886,28 +893,44 @@ export function AdminArticleEditor({
                 </div>
               </div>
             )}
-            <input
-              type="text"
-              value={featuredImageAlt}
-              onChange={(e) => {
-                setFeaturedImageAlt(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="Alt text wajib (deskripsi foto)"
-              aria-label="Alt text gambar utama"
-              className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-            />
-            <input
-              type="text"
-              value={featuredImageCaption}
-              onChange={(e) => {
-                setFeaturedImageCaption(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="Keterangan foto (caption)"
-              aria-label="Caption gambar utama"
-              className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-            />
+            <div>
+              <div className="flex justify-between text-[11px] text-[#64748B] mb-1">
+                <label htmlFor="art-featured-alt">Alt Text Gambar</label>
+                <span className="font-mono-tabular">{featuredImageAlt.length}/250</span>
+              </div>
+              <input
+                id="art-featured-alt"
+                type="text"
+                maxLength={250}
+                value={featuredImageAlt}
+                onChange={(e) => {
+                  setFeaturedImageAlt(e.target.value);
+                  setDirty(true);
+                }}
+                placeholder="Alt text wajib (deskripsi foto)"
+                aria-label="Alt text gambar utama"
+                className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
+              />
+            </div>
+            <div>
+              <div className="flex justify-between text-[11px] text-[#64748B] mb-1">
+                <label htmlFor="art-featured-caption">Keterangan Foto (Caption)</label>
+                <span className="font-mono-tabular">{featuredImageCaption.length}/500</span>
+              </div>
+              <input
+                id="art-featured-caption"
+                type="text"
+                maxLength={500}
+                value={featuredImageCaption}
+                onChange={(e) => {
+                  setFeaturedImageCaption(e.target.value);
+                  setDirty(true);
+                }}
+                placeholder="Keterangan foto (caption)"
+                aria-label="Caption gambar utama"
+                className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
+              />
+            </div>
             <input
               type="text"
               value={sourceAttribution}
