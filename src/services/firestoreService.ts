@@ -706,19 +706,19 @@ export async function saveArticle(params: {
       };
 
       tx.set(articleRef, payload);
+    });
 
-      const revId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      tx.set(doc(db, 'articles', id, 'revisions', revId), {
-        id: revId,
-        articleId: id,
-        title: params.input.title.trim(),
-        excerpt: params.input.excerpt.trim(),
-        contentHtml: cleanHtml,
-        editorUid: params.actor.uid,
-        editorName: params.actor.displayName,
-        summary: params.revisionSummary || (prevData ? 'Pembaruan artikel' : 'Pembuatan artikel'),
-        createdAt: serverTimestamp(),
-      });
+    const revId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    await setDoc(doc(db, 'articles', id, 'revisions', revId), {
+      id: revId,
+      articleId: id,
+      title: params.input.title.trim(),
+      excerpt: params.input.excerpt.trim(),
+      contentHtml: cleanHtml,
+      editorUid: params.actor.uid,
+      editorName: params.actor.displayName,
+      summary: params.revisionSummary || (params.articleId ? 'Pembaruan artikel' : 'Pembuatan artikel'),
+      createdAt: serverTimestamp(),
     });
 
     await recordAuditLog({
