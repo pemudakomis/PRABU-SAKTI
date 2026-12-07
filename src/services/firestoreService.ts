@@ -629,8 +629,56 @@ export async function saveArticle(params: {
   }));
 
   try {
+    const articleRef = doc(db, 'articles', id);
+    if (!params.articleId) {
+      const publishedAtValue =
+        params.input.status === 'PUBLISHED' ? serverTimestamp() : null;
+      await setDoc(articleRef, {
+        id,
+        title: params.input.title.trim(),
+        slug: cleanSlug,
+        subtitle: params.input.subtitle?.trim() || null,
+        excerpt: params.input.excerpt.trim(),
+        contentHtml: cleanHtml,
+        contentJson: params.input.contentJson || null,
+        categoryId: params.input.categoryId,
+        categorySlug: params.input.categorySlug,
+        categoryName: params.input.categoryName,
+        tagSlugs: params.input.tagSlugs.slice(0, 15),
+        tagNames: params.input.tagNames.slice(0, 15),
+        authorId: params.input.authorId,
+        authorUid: params.input.authorUid,
+        authorName: params.input.authorName,
+        authorSlug: params.input.authorSlug,
+        featuredImageUrl: params.input.featuredImageUrl?.trim() || null,
+        featuredImageAlt: params.input.featuredImageAlt?.trim() || null,
+        featuredImageCaption: params.input.featuredImageCaption?.trim() || null,
+        sourceAttribution: params.input.sourceAttribution?.trim() || null,
+        seoTitle: params.input.seoTitle?.trim() || null,
+        seoDescription: params.input.seoDescription?.trim() || null,
+        focusKeyword: params.input.focusKeyword?.trim() || null,
+        canonicalUrl: params.input.canonicalUrl?.trim() || null,
+        ogImageUrl: params.input.ogImageUrl?.trim() || null,
+        contentOrigin: params.input.contentOrigin,
+        status: params.input.status,
+        isBreaking: params.input.isBreaking,
+        breakingUntil: params.input.breakingUntil
+          ? Timestamp.fromDate(new Date(params.input.breakingUntil))
+          : null,
+        isFeatured: params.input.isFeatured,
+        isHeadline: params.input.isHeadline,
+        isSample: false,
+        readingTimeMinutes,
+        publishedAt: publishedAtValue,
+        scheduledAt: params.input.scheduledAt
+          ? Timestamp.fromDate(new Date(params.input.scheduledAt))
+          : null,
+        deletedAt: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
     await runTransaction(db, async (tx) => {
-      const articleRef = doc(db, 'articles', id);
       const prevSnap = await tx.get(articleRef);
       const prevData = prevSnap.exists() ? prevSnap.data() : null;
 
@@ -707,6 +755,7 @@ export async function saveArticle(params: {
 
       tx.set(articleRef, payload);
     });
+    }
 
     const revId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     await setDoc(doc(db, 'articles', id, 'revisions', revId), {
