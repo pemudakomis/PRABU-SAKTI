@@ -84,6 +84,15 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || data[key] is timestamp;
     }
 
+    function isPublishedArticleDoc(articleId) {
+      return exists(/databases/$(database)/documents/articles/$(articleId)) &&
+        get(/databases/$(database)/documents/articles/$(articleId)).data.status == 'PUBLISHED' &&
+        (
+          !('deletedAt' in get(/databases/$(database)/documents/articles/$(articleId)).data) ||
+          get(/databases/$(database)/documents/articles/$(articleId)).data.deletedAt == null
+        );
+    }
+
     // --- Validation Blueprints ---
     function isValidBootstrap(data) {
       return data.keys().hasAll(['claimed', 'ownerUid', 'createdAt']) &&
@@ -230,12 +239,19 @@ service cloud.firestore {
         data.createdAt is timestamp && data.createdAt == request.time;
     }
 
+    function isValidMediaUrl(url) {
+      return url is string && (
+        (url.size() >= 10 && url.size() <= 1000 && url.matches('^https://[^\\s]+$')) ||
+        (url.size() >= 30 && url.size() <= 200000 && url.matches('^data:image/(jpeg|png|webp|avif);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
     function isValidMediaItem(data) {
       return data.keys().hasAll(['id', 'filename', 'url', 'mimeType', 'sizeBytes', 'altText', 'uploadedByUid', 'createdAt']) &&
         data.keys().hasOnly(['id', 'filename', 'url', 'mimeType', 'sizeBytes', 'width', 'height', 'altText', 'caption', 'uploadedByUid', 'deletedAt', 'createdAt']) &&
         isValidId(data.id) &&
         data.filename is string && data.filename.size() >= 1 && data.filename.size() <= 200 &&
-        data.url is string && data.url.size() >= 1 && data.url.size() <= 200000 &&
+        isValidMediaUrl(data.url) &&
         data.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'application/pdf'] &&
         data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 8388608 &&
         (!('width' in data) || data.width is number) &&
@@ -354,7 +370,7 @@ service cloud.firestore {
         data.keys().hasOnly(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
         isValidId(data.id) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
-        data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 200 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
         data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 200 &&
         data.message is string && data.message.size() >= 10 && data.message.size() <= 3000 &&
         data.status in ['NEW', 'READ', 'ARCHIVED'] &&
@@ -375,20 +391,22 @@ service cloud.firestore {
         data.createdAt is timestamp && data.createdAt == request.time;
     }
 
-    function isValidViewDailyCreate(data) {
+    function isValidViewDailyCreate(data, viewId) {
       return data.keys().hasAll(['articleId', 'dateKey', 'count', 'updatedAt']) &&
         data.keys().hasOnly(['articleId', 'dateKey', 'count', 'updatedAt']) &&
         isValidId(data.articleId) &&
         data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        viewId == (data.articleId + '__' + data.dateKey) &&
         data.count == 1 &&
         data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
-    function isValidViewDailyUpdate(data) {
+    function isValidViewDailyUpdate(data, viewId) {
       return data.keys().hasAll(['articleId', 'dateKey', 'count', 'updatedAt']) &&
         data.keys().hasOnly(['articleId', 'dateKey', 'count', 'updatedAt']) &&
         data.articleId == existing().articleId &&
         data.dateKey == existing().dateKey &&
+        viewId == (existing().articleId + '__' + existing().dateKey) &&
         data.count is number && data.count == existing().count + 1 &&
         data.updatedAt is timestamp && data.updatedAt == request.time;
     }
@@ -401,13 +419,15 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // One-time immutable Super Admin bootstrap lock (contains no PII or secrets)
+    // One-time immutable Super Admin bootstrap lock (must be created atomically with SUPER_ADMIN role)
     match /system/bootstrap {
       allow get: if true;
       allow list: if false;
       allow create: if isSignedIn() &&
+        isValidBootstrap(incoming()) &&
         !exists(/databases/$(database)/documents/system/bootstrap) &&
-        isValidBootstrap(incoming());
+        getAfter(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'SUPER_ADMIN' &&
+        getAfter(/databases/$(database)/documents/roles/$(request.auth.uid)).data.active == true;
       allow update, delete: if false;
     }
 
@@ -415,11 +435,19 @@ service cloud.firestore {
     match /roles/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(uid) && isValidRoleAssignment(incoming()) && incoming().uid == uid && (
+      allow create: if isSignedIn() && isValidId(uid) && isValidRoleAssignment(incoming()) && incoming().uid == uid && (
+        (
+          !exists(/databases/$(database)/documents/system/bootstrap) &&
+          uid == request.auth.uid &&
+          incoming().role == 'SUPER_ADMIN' &&
+          incoming().active == true &&
+          getAfter(/databases/$(database)/documents/system/bootstrap).data.claimed == true &&
+          getAfter(/databases/$(database)/documents/system/bootstrap).data.ownerUid == request.auth.uid
+        ) ||
         isSuperAdmin() ||
         (isAdmin() && incoming().role in ['PEMIMPIN_REDAKSI', 'EDITOR', 'AUTHOR'])
       );
-      allow update: if isValidId(uid) && isValidRoleAssignment(incoming()) &&
+      allow update: if isSignedIn() && isValidId(uid) && isValidRoleAssignment(incoming()) &&
         incoming().uid == existing().uid && (
         isSuperAdmin() ||
         (isAdmin() && existing().role in ['PEMIMPIN_REDAKSI', 'EDITOR', 'AUTHOR'] && incoming().role in ['PEMIMPIN_REDAKSI', 'EDITOR', 'AUTHOR'])
@@ -579,14 +607,17 @@ service cloud.firestore {
       allow delete: if isValidId(activityId) && isAdmin();
     }
 
-    // Daily aggregated article views (no IP, increment +1 only)
+    // Daily aggregated article views (canonical viewId, published articles only, +1 only)
     match /articleViewDaily/{viewId} {
       allow get: if isValidId(viewId);
       allow list: if true;
-      allow create: if isValidId(viewId) && isValidViewDailyCreate(incoming()) &&
-        exists(/databases/$(database)/documents/articles/$(incoming().articleId));
-      allow update: if isValidId(viewId) && isValidViewDailyUpdate(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt']);
+      allow create: if isValidId(viewId) &&
+        isValidViewDailyCreate(incoming(), viewId) &&
+        isPublishedArticleDoc(incoming().articleId);
+      allow update: if isValidId(viewId) &&
+        isValidViewDailyUpdate(incoming(), viewId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt']) &&
+        isPublishedArticleDoc(existing().articleId);
       allow delete: if false;
     }
 
@@ -629,15 +660,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Contact Messages (public create, admin-only read/update)
+    // Contact Messages (public create with email regex + ID match, admin-only read/update)
     match /contactMessages/{messageId} {
       allow get: if isValidId(messageId) && isAdmin();
       allow list: if isAdmin();
       allow create: if isValidId(messageId) && isValidContactMessage(incoming()) &&
+        incoming().id == messageId &&
         incoming().status == 'NEW';
       allow update: if isValidId(messageId) && isAdmin() &&
         incoming().keys().hasAll(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
         incoming().keys().hasOnly(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
+        incoming().id == existing().id &&
+        incoming().name == existing().name &&
+        incoming().email == existing().email &&
+        incoming().subject == existing().subject &&
+        incoming().message == existing().message &&
+        incoming().createdAt == existing().createdAt &&
         incoming().status in ['NEW', 'READ', 'ARCHIVED'] &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status']);
       allow delete: if isValidId(messageId) && isAdmin();

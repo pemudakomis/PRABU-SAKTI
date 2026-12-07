@@ -136,6 +136,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [sent, setSent] = useState(false);
+  const [sentFeedback, setSentFeedback] = useState('');
 
   useDocumentSeo({
     title: `Kontak Redaksi — ${siteSettings.siteName}`,
@@ -168,16 +169,31 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
         body: JSON.stringify({ name, email, subject, message, honeypot }),
       });
       const isJson = apiRes.headers.get('content-type')?.includes('application/json');
+      const body = isJson
+        ? ((await apiRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            error?: string;
+            persistedByServer?: boolean;
+            emailNotified?: boolean;
+          })
+        : {};
       if (!apiRes.ok) {
-        const body = isJson ? ((await apiRes.json().catch(() => ({}))) as { error?: string }) : {};
         throw new Error(body.error || 'Pengiriman pesan ditolak sementara.');
       }
-      if (!isJson) {
+      if (!isJson || !body.ok) {
         throw new Error('Layanan validasi kontak mengembalikan respons tidak terduga.');
       }
 
-      const { submitContactMessage } = await import('../../services/firestoreService');
-      await submitContactMessage({ name, email, subject, message });
+      if (!body.persistedByServer) {
+        const { submitContactMessage } = await import('../../services/firestoreService');
+        await submitContactMessage({ name, email, subject, message });
+      }
+
+      setSentFeedback(
+        body.emailNotified
+          ? 'Pesan Anda telah tersimpan di kotak masuk redaksi dan notifikasi email telah diteruskan ke tim pengelola.'
+          : 'Pesan Anda telah tersimpan di kotak masuk redaksi untuk ditinjau oleh tim pengelola.'
+      );
       setSent(true);
       setName('');
       setEmail('');
@@ -205,10 +221,10 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
             <div className="py-8 text-center">
               <CheckCircle2 className="h-10 w-10 text-emerald-700 mx-auto mb-3" />
               <h2 className="font-editorial text-xl font-bold text-[#081B3A] mb-2">
-                Pesan Terkirim
+                Pesan Tercatat di Redaksi
               </h2>
               <p className="text-sm text-[#475569] mb-5">
-                Terima kasih. Pesan Anda telah tercatat dan akan ditinjau oleh tim pengelola.
+                {sentFeedback}
               </p>
               <button
                 type="button"

@@ -48,6 +48,19 @@ function validateImageMagicBytesLocal(
   }
 }
 
+export function checkFilenameMimeConsistency(filename: string | undefined, mimeType: string): boolean {
+  if (!filename || !filename.includes('.')) return true;
+  const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+  const allowedExts: Record<string, string[]> = {
+    'image/jpeg': ['jpg', 'jpeg'],
+    'image/png': ['png'],
+    'image/webp': ['webp'],
+    'image/avif': ['avif'],
+    'application/pdf': ['pdf'],
+  };
+  return (allowedExts[mimeType] ?? []).includes(ext);
+}
+
 function validateContactPayload(body: Record<string, unknown>):
   | { ok: true; data: { name: string; email: string; subject: string; message: string } }
   | { ok: false; error: string } {
@@ -78,6 +91,7 @@ function validateContactPayload(body: Record<string, unknown>):
 interface FirebaseAppletConfig {
   projectId: string;
   firestoreDatabaseId: string;
+  apiKey?: string;
 }
 
 const DEFAULT_FIREBASE_APP_CONFIG: FirebaseAppletConfig = {
@@ -85,32 +99,64 @@ const DEFAULT_FIREBASE_APP_CONFIG: FirebaseAppletConfig = {
   firestoreDatabaseId: 'ai-studio-b51a873a-56e9-476c-a859-1a23f17fcccf',
 };
 
+let cachedFirebaseTarget: FirebaseAppletConfig | null = null;
+
 function loadFirebaseTarget(): FirebaseAppletConfig {
   const envProject = process.env.FIREBASE_PROJECT_ID?.trim();
   const envDb = process.env.FIREBASE_DATABASE_ID?.trim();
-  if (envProject && envDb) {
-    return { projectId: envProject, firestoreDatabaseId: envDb };
+  const envApiKey = process.env.FIREBASE_API_KEY?.trim() || process.env.VITE_FIREBASE_API_KEY?.trim();
+  if (envProject && envDb && envApiKey) {
+    return { projectId: envProject, firestoreDatabaseId: envDb, apiKey: envApiKey };
   }
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as Partial<FirebaseAppletConfig>;
-      return {
-        projectId: envProject || raw.projectId || DEFAULT_FIREBASE_APP_CONFIG.projectId,
-        firestoreDatabaseId:
-          envDb || raw.firestoreDatabaseId || DEFAULT_FIREBASE_APP_CONFIG.firestoreDatabaseId,
-      };
+  if (!cachedFirebaseTarget) {
+    let fileCfg: Partial<FirebaseAppletConfig> = {};
+    try {
+      const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+      if (fs.existsSync(configPath)) {
+        fileCfg = JSON.parse(fs.readFileSync(configPath, 'utf8')) as Partial<FirebaseAppletConfig>;
+      }
+    } catch {
+      fileCfg = {};
     }
-  } catch {
-    // Fall back to default applet config
+    cachedFirebaseTarget = {
+      projectId: envProject || fileCfg.projectId || DEFAULT_FIREBASE_APP_CONFIG.projectId,
+      firestoreDatabaseId:
+        envDb || fileCfg.firestoreDatabaseId || DEFAULT_FIREBASE_APP_CONFIG.firestoreDatabaseId,
+      apiKey: envApiKey || fileCfg.apiKey,
+    };
   }
-  return DEFAULT_FIREBASE_APP_CONFIG;
+  return cachedFirebaseTarget;
 }
 
+const MAX_RATE_BUCKET_SIZE = 2000;
+const PRUNE_TRIGGER_SIZE = 500;
 const rateBucket = new Map<string, { count: number; resetAt: number }>();
 
-export function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
-  const now = Date.now();
+export function pruneRateBucket(now: number = Date.now()): void {
+  for (const [k, v] of rateBucket.entries()) {
+    if (v.resetAt < now) {
+      rateBucket.delete(k);
+    }
+  }
+  while (rateBucket.size > MAX_RATE_BUCKET_SIZE) {
+    const oldestKey = rateBucket.keys().next().value;
+    if (oldestKey === undefined) break;
+    rateBucket.delete(oldestKey);
+  }
+}
+
+export function getRateBucketSize(): number {
+  return rateBucket.size;
+}
+
+export function clearRateBucketForTests(): void {
+  rateBucket.clear();
+}
+
+export function checkRateLimit(key: string, maxRequests: number, windowMs: number, now: number = Date.now()): boolean {
+  if (rateBucket.size >= PRUNE_TRIGGER_SIZE) {
+    pruneRateBucket(now);
+  }
   const entry = rateBucket.get(key);
   if (!entry || entry.resetAt < now) {
     rateBucket.set(key, { count: 1, resetAt: now + windowMs });
@@ -158,6 +204,8 @@ export function getHeaderValue(
 }
 
 export function getClientIp(req: NodeHttpRequestLike): string {
+  const realIp = getHeaderValue(req.headers, 'x-real-ip').trim();
+  if (realIp) return realIp;
   if (req.ip) return req.ip;
   const forwarded = getHeaderValue(req.headers, 'x-forwarded-for');
   if (forwarded) return forwarded.split(',')[0]?.trim() || 'unknown';
@@ -306,10 +354,126 @@ export function verifyAdminSetupCode(
   return { status: 200, body: { ok: true } };
 }
 
-export function validateMediaPayload(
+export type StaffVerificationResult =
+  | { ok: true; uid: string; role: string }
+  | { ok: false; status: number; error: string };
+
+const ALLOWED_MEDIA_ROLES = new Set([
+  'SUPER_ADMIN',
+  'ADMINISTRATOR',
+  'PEMIMPIN_REDAKSI',
+  'EDITOR',
+  'AUTHOR',
+]);
+
+export async function verifyFirebaseStaffToken(
+  authHeader: string | undefined
+): Promise<StaffVerificationResult> {
+  const match = typeof authHeader === 'string' ? /^Bearer\s+([^\s]+)$/i.exec(authHeader.trim()) : null;
+  const idToken = match?.[1] ?? '';
+  if (!idToken || idToken.length < 20) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Sesi pengguna diperlukan untuk memvalidasi unggahan media.',
+    };
+  }
+
+  const { projectId, firestoreDatabaseId, apiKey } = loadFirebaseTarget();
+  if (!apiKey) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Konfigurasi autentikasi server belum tersedia.',
+    };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const lookupRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timer);
+
+    if (!lookupRes.ok) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Token autentikasi tidak valid atau kedaluwarsa.',
+      };
+    }
+
+    const lookupData = (await lookupRes.json()) as {
+      users?: Array<{ localId?: string; disabled?: boolean }>;
+    };
+    const userRec = lookupData.users?.[0];
+    const uid = userRec?.localId;
+    if (!uid || userRec?.disabled) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Akun pengguna tidak aktif atau tidak ditemukan.',
+      };
+    }
+
+    const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
+
+    // Verify staff role using the caller's own verified ID token (allowed by isOwner(uid) rule)
+    const [roleRes, bootstrapRes] = await Promise.all([
+      fetch(`${baseDocsUrl}/roles/${encodeURIComponent(uid)}`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      }).catch(() => null),
+      fetch(`${baseDocsUrl}/system/bootstrap`).catch(() => null),
+    ]);
+
+    if (bootstrapRes?.ok) {
+      const bootDoc = (await bootstrapRes.json()) as FirestoreDocRecord;
+      if (
+        bootDoc.fields?.claimed?.booleanValue === true &&
+        bootDoc.fields?.ownerUid?.stringValue === uid
+      ) {
+        return { ok: true, uid, role: 'SUPER_ADMIN' };
+      }
+    }
+
+    if (roleRes?.ok) {
+      const roleDoc = (await roleRes.json()) as FirestoreDocRecord;
+      const active = roleDoc.fields?.active?.booleanValue === true;
+      const role = roleDoc.fields?.role?.stringValue ?? '';
+      if (active && ALLOWED_MEDIA_ROLES.has(role)) {
+        return { ok: true, uid, role };
+      }
+    }
+
+    return {
+      ok: false,
+      status: 403,
+      error: 'Akses ditolak: akun Anda belum memiliki peran redaksi aktif.',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Gagal memverifikasi token autentikasi.',
+    };
+  }
+}
+
+export async function validateMediaPayload(
   body: Record<string, unknown>,
-  clientIp: string
-): { status: number; body: Record<string, unknown> } {
+  clientIp: string,
+  authHeader?: string,
+  options?: {
+    tokenVerifier?: (header: string | undefined) => Promise<StaffVerificationResult>;
+  }
+): Promise<{ status: number; body: Record<string, unknown> }> {
   const clientKey = `media:${clientIp || 'unknown'}`;
   if (!checkRateLimit(clientKey, 30, 15 * 60 * 1000)) {
     return {
@@ -318,14 +482,38 @@ export function validateMediaPayload(
     };
   }
 
+  const verifyFn = options?.tokenVerifier ?? verifyFirebaseStaffToken;
+  const authCheck = await verifyFn(authHeader);
+  if (!authCheck.ok) {
+    return {
+      status: authCheck.status,
+      body: { valid: false, error: authCheck.error },
+    };
+  }
+
+  if (!checkRateLimit(`media-uid:${authCheck.uid}`, 30, 15 * 60 * 1000)) {
+    return {
+      status: 429,
+      body: { valid: false, error: 'Batas permintaan unggah akun tercapai.' },
+    };
+  }
+
   const mimeType = typeof body?.mimeType === 'string' ? body.mimeType : '';
   const sizeBytes = typeof body?.sizeBytes === 'number' ? body.sizeBytes : NaN;
   const headerBase64 = typeof body?.headerBase64 === 'string' ? body.headerBase64 : '';
+  const filename = typeof body?.filename === 'string' ? body.filename : undefined;
 
   if (!mimeType || !Number.isFinite(sizeBytes) || !headerBase64) {
     return {
       status: 400,
       body: { valid: false, error: 'Parameter berkas tidak lengkap.' },
+    };
+  }
+
+  if (!checkFilenameMimeConsistency(filename, mimeType)) {
+    return {
+      status: 400,
+      body: { valid: false, error: 'Ekstensi berkas tidak sesuai dengan tipe MIME.' },
     };
   }
 
@@ -345,7 +533,7 @@ export function validateMediaPayload(
         body: { valid: false, error: check.reason || 'Format berkas ditolak.' },
       };
     }
-    return { status: 200, body: { valid: true } };
+    return { status: 200, body: { valid: true, uid: authCheck.uid } };
   } catch {
     return {
       status: 400,
@@ -377,11 +565,55 @@ export async function processContactSubmission(
     };
   }
 
+  let persistedByServer = false;
+  const rawSa = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (rawSa && rawSa.startsWith('{')) {
+    try {
+      const sa = JSON.parse(rawSa) as ServiceAccountJson;
+      if (sa.client_email && sa.private_key) {
+        const accessToken = await getGoogleAccessToken(sa);
+        const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
+        const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
+        const msgId = `msg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+        const nowIso = new Date().toISOString();
+
+        const createRes = await fetch(
+          `${baseDocsUrl}/contactMessages?documentId=${encodeURIComponent(msgId)}`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              fields: {
+                id: { stringValue: msgId },
+                name: { stringValue: parsed.data.name },
+                email: { stringValue: parsed.data.email },
+                subject: { stringValue: parsed.data.subject },
+                message: { stringValue: parsed.data.message },
+                status: { stringValue: 'NEW' },
+                createdAt: { timestampValue: nowIso },
+              },
+            }),
+          }
+        );
+        if (createRes.ok) {
+          persistedByServer = true;
+        }
+      }
+    } catch {
+      // Fall back to persistedByServer: false so client Firestore submission handles delivery
+      persistedByServer = false;
+    }
+  }
+
   let emailNotified = false;
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const recipient = process.env.CONTACT_EMAIL_TO?.trim();
+  const emailConfigured = Boolean(resendKey && recipient && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient));
 
-  if (resendKey && recipient && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+  if (emailConfigured && resendKey && recipient) {
     try {
       const cleanSubject = parsed.data.subject.replace(/[\r\n]+/g, ' ').slice(0, 140);
       const emailRes = await fetch('https://api.resend.com/emails', {
@@ -410,7 +642,15 @@ export async function processContactSubmission(
     }
   }
 
-  return { status: 200, body: { ok: true, emailNotified } };
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      persistedByServer,
+      emailNotified,
+      emailConfigured,
+    },
+  };
 }
 
 interface ServiceAccountJson {
@@ -480,8 +720,7 @@ interface FirestoreDocRecord {
 }
 
 export async function executeScheduledPublishing(
-  authHeader: string | undefined,
-  options?: { vercelCronHeader?: string }
+  authHeader: string | undefined
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const secret = process.env.CRON_SECRET?.trim() ?? '';
   if (!secret) {
@@ -492,9 +731,7 @@ export async function executeScheduledPublishing(
   }
 
   const bearerOk = authHeader ? constantTimeEquals(authHeader, `Bearer ${secret}`) : false;
-  const vercelHeaderOk =
-    Boolean(options?.vercelCronHeader) && bearerOk;
-  if (!bearerOk && !vercelHeaderOk) {
+  if (!bearerOk) {
     return { status: 401, body: { ok: false, error: 'Unauthorized' } };
   }
 
@@ -505,14 +742,14 @@ export async function executeScheduledPublishing(
 
   if (!rawSa) {
     return {
-      status: 200,
+      status: 503,
       body: {
-        ok: true,
-        mode: 'dry-run-no-service-account',
+        ok: false,
+        mode: 'unconfigured-service-account',
         checkedAt: nowIso,
         publishedCount: 0,
-        message:
-          'CRON_SECRET tervalidasi. Set FIREBASE_SERVICE_ACCOUNT_JSON di environment server untuk menerbitkan artikel terjadwal otomatis via backend, atau gunakan tombol Terbitkan Jatuh Tempo di Dashboard CMS.',
+        error:
+          'FIREBASE_SERVICE_ACCOUNT_JSON belum dikonfigurasi di server. Publikasi terjadwal otomatis tidak aktif; gunakan tombol Terbitkan Jatuh Tempo di Dashboard CMS atau lengkapi kredensial Service Account.',
       },
     };
   }
@@ -538,45 +775,65 @@ export async function executeScheduledPublishing(
     const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
     const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
 
-    const queryRes = await fetch(`${baseDocsUrl}:runQuery`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        structuredQuery: {
-          from: [{ collectionId: 'articles' }],
-          where: {
-            fieldFilter: {
-              field: { fieldPath: 'status' },
-              op: 'EQUAL',
-              value: { stringValue: 'SCHEDULED' },
-            },
-          },
-          limit: 100,
-        },
-      }),
-    });
+    const allScheduledDocs: FirestoreDocRecord[] = [];
+    let lastDocName: string | undefined;
+    const pageLimit = 100;
+    const maxPages = 5;
 
-    if (!queryRes.ok) {
-      throw new Error(`Firestore runQuery failed (${queryRes.status})`);
+    for (let page = 0; page < maxPages; page++) {
+      const structuredQuery: Record<string, unknown> = {
+        from: [{ collectionId: 'articles' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'status' },
+            op: 'EQUAL',
+            value: { stringValue: 'SCHEDULED' },
+          },
+        },
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: pageLimit,
+      };
+      if (lastDocName) {
+        structuredQuery.startAt = {
+          values: [{ referenceValue: lastDocName }],
+          before: false,
+        };
+      }
+
+      const queryRes = await fetch(`${baseDocsUrl}:runQuery`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ structuredQuery }),
+      });
+
+      if (!queryRes.ok) {
+        throw new Error(`Firestore runQuery failed (${queryRes.status})`);
+      }
+
+      const rows = (await queryRes.json()) as Array<{ document?: FirestoreDocRecord }>;
+      const docs = rows
+        .map((r) => r.document)
+        .filter((docRec): docRec is FirestoreDocRecord => Boolean(docRec?.name && docRec?.fields));
+
+      allScheduledDocs.push(...docs);
+      if (docs.length < pageLimit) break;
+      lastDocName = docs[docs.length - 1]?.name;
+      if (!lastDocName) break;
     }
 
-    const rows = (await queryRes.json()) as Array<{ document?: FirestoreDocRecord }>;
-    const dueDocs = rows
-      .map((r) => r.document)
-      .filter((docRec): docRec is FirestoreDocRecord => Boolean(docRec?.name && docRec?.fields))
-      .filter((docRec) =>
-        isArticleDueForPublish(
-          {
-            status: docRec.fields?.status?.stringValue,
-            scheduledAt: docRec.fields?.scheduledAt?.timestampValue ?? null,
-            deletedAt: docRec.fields?.deletedAt?.timestampValue ?? null,
-          },
-          nowMs
-        )
-      );
+    const dueDocs = allScheduledDocs.filter((docRec) =>
+      isArticleDueForPublish(
+        {
+          status: docRec.fields?.status?.stringValue,
+          scheduledAt: docRec.fields?.scheduledAt?.timestampValue ?? null,
+          deletedAt: docRec.fields?.deletedAt?.timestampValue ?? null,
+        },
+        nowMs
+      )
+    );
 
     const publishedIds: string[] = [];
 
@@ -659,16 +916,23 @@ export function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+function escapeHtmlAttr(str: string): string {
+  return escapeXml(str);
+}
+
 async function fetchPublicFirestoreCollection(
   collectionName: string
 ): Promise<Array<Record<string, FirestoreFieldVal>>> {
   const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
-  const structuredQuery: Record<string, unknown> = {
-    from: [{ collectionId: collectionName }],
-    limit: 200,
-  };
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`;
+  const results: Array<Record<string, FirestoreFieldVal>> = [];
+  let lastDocName: string | undefined;
+  const pageLimit = 200;
+  const maxPages = 10; // Up to 2,000 docs safely within serverless timeout
+
+  let whereClause: Record<string, unknown> | undefined;
   if (collectionName === 'articles') {
-    structuredQuery.where = {
+    whereClause = {
       fieldFilter: {
         field: { fieldPath: 'status' },
         op: 'EQUAL',
@@ -676,7 +940,7 @@ async function fetchPublicFirestoreCollection(
       },
     };
   } else if (collectionName === 'socialActivities') {
-    structuredQuery.where = {
+    whereClause = {
       compositeFilter: {
         op: 'AND',
         filters: [
@@ -698,23 +962,62 @@ async function fetchPublicFirestoreCollection(
       },
     };
   }
+
   try {
-    const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ structuredQuery }),
-    });
-    if (!response.ok) return [];
-    const rows = (await response.json()) as Array<{
-      document?: { fields?: Record<string, FirestoreFieldVal> };
-    }>;
-    return rows
-      .map((r) => r.document?.fields)
-      .filter((f): f is Record<string, FirestoreFieldVal> => Boolean(f));
+    for (let page = 0; page < maxPages; page++) {
+      const structuredQuery: Record<string, unknown> = {
+        from: [{ collectionId: collectionName }],
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: pageLimit,
+      };
+      if (whereClause) structuredQuery.where = whereClause;
+      if (lastDocName) {
+        structuredQuery.startAt = {
+          values: [{ referenceValue: lastDocName }],
+          before: false,
+        };
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(baseUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ structuredQuery }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (!response.ok) break;
+      const rows = (await response.json()) as Array<{
+        document?: FirestoreDocRecord;
+      }>;
+      const docs = rows
+        .map((r) => r.document)
+        .filter((d): d is FirestoreDocRecord => Boolean(d?.name && d?.fields));
+
+      for (const d of docs) {
+        results.push(d.fields!);
+      }
+
+      if (docs.length < pageLimit) break;
+      lastDocName = docs[docs.length - 1]?.name;
+      if (!lastDocName) break;
+    }
+    return results;
   } catch {
-    return [];
+    return results;
   }
+}
+
+export function sortArticlesNewestFirst<
+  T extends { publishedAt?: string; createdAt?: string }
+>(articles: T[]): T[] {
+  return [...articles].sort((a, b) => {
+    const msA = Date.parse(a.publishedAt || a.createdAt || '') || 0;
+    const msB = Date.parse(b.publishedAt || b.createdAt || '') || 0;
+    return msB - msA;
+  });
 }
 
 export function buildRobotsTxt(origin: string): string {
@@ -733,7 +1036,7 @@ export function buildRobotsTxt(origin: string): string {
 export function buildSitemapXml(
   origin: string,
   collections: {
-    articles: Array<{ slug: string; status?: string; deletedAt?: string; lastmod?: string }>;
+    articles: Array<{ slug: string; status?: string; deletedAt?: string; lastmod?: string; isSample?: boolean }>;
     categories: Array<{ slug: string }>;
     tags: Array<{ slug: string }>;
     socialActivities: Array<{
@@ -742,6 +1045,7 @@ export function buildSitemapXml(
       publicationConsentConfirmed?: boolean;
       deletedAt?: string;
       lastmod?: string;
+      isSample?: boolean;
     }>;
   }
 ): string {
@@ -769,7 +1073,7 @@ export function buildSitemapXml(
     if (t.slug) urls.push({ loc: `${cleanOrigin}/tag/${t.slug}` });
   }
   for (const a of collections.articles) {
-    if (a.status === 'PUBLISHED' && !a.deletedAt && a.slug) {
+    if (a.status === 'PUBLISHED' && !a.deletedAt && !a.isSample && a.slug) {
       urls.push({ loc: `${cleanOrigin}/berita/${a.slug}`, lastmod: a.lastmod });
     }
   }
@@ -778,6 +1082,7 @@ export function buildSitemapXml(
       act.status === 'PUBLISHED' &&
       act.publicationConsentConfirmed === true &&
       !act.deletedAt &&
+      !act.isSample &&
       act.slug
     ) {
       urls.push({ loc: `${cleanOrigin}/sosial/${act.slug}`, lastmod: act.lastmod });
@@ -804,16 +1109,19 @@ export function buildNewsSitemapXml(
     status?: string;
     deletedAt?: string;
     publishedAt?: string;
+    isSample?: boolean;
   }>,
   nowMs: number = Date.now()
 ): string {
   const cleanOrigin = origin.replace(/\/$/, '');
   const cutoff = nowMs - 48 * 60 * 60 * 1000;
-  const recentPublished = articles.filter((a) => {
-    if (a.status !== 'PUBLISHED' || a.deletedAt || !a.publishedAt || !a.slug) return false;
-    const ms = Date.parse(a.publishedAt);
-    return Number.isFinite(ms) && ms >= cutoff;
-  });
+  const recentPublished = sortArticlesNewestFirst(
+    articles.filter((a) => {
+      if (a.status !== 'PUBLISHED' || a.deletedAt || a.isSample || !a.publishedAt || !a.slug) return false;
+      const ms = Date.parse(a.publishedAt);
+      return Number.isFinite(ms) && ms >= cutoff;
+    })
+  );
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
@@ -842,12 +1150,14 @@ export function buildRssFeedXml(
     status?: string;
     deletedAt?: string;
     publishedAt?: string;
+    createdAt?: string;
+    isSample?: boolean;
   }>
 ): string {
   const cleanOrigin = origin.replace(/\/$/, '');
-  const published = articles
-    .filter((a) => a.status === 'PUBLISHED' && !a.deletedAt && a.slug)
-    .slice(0, 30);
+  const published = sortArticlesNewestFirst(
+    articles.filter((a) => a.status === 'PUBLISHED' && !a.deletedAt && !a.isSample && a.slug)
+  ).slice(0, 30);
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
@@ -858,7 +1168,7 @@ export function buildRssFeedXml(
     <language>id-ID</language>
 ${published
   .map((a) => {
-    const pub = a.publishedAt || new Date().toISOString();
+    const pub = a.publishedAt || a.createdAt || new Date().toISOString();
     return `    <item>
       <title>${escapeXml(a.title)}</title>
       <link>${escapeXml(`${cleanOrigin}/berita/${a.slug}`)}</link>
@@ -885,6 +1195,7 @@ export async function generateSitemapXml(origin: string): Promise<string> {
       slug: a.slug?.stringValue || '',
       status: a.status?.stringValue,
       deletedAt: a.deletedAt?.timestampValue,
+      isSample: a.isSample?.booleanValue === true,
       lastmod: a.updatedAt?.timestampValue || a.publishedAt?.timestampValue,
     })),
     categories: categories.map((c) => ({ slug: c.slug?.stringValue || '' })),
@@ -894,6 +1205,7 @@ export async function generateSitemapXml(origin: string): Promise<string> {
       status: act.status?.stringValue,
       publicationConsentConfirmed: act.publicationConsentConfirmed?.booleanValue,
       deletedAt: act.deletedAt?.timestampValue,
+      isSample: act.isSample?.booleanValue === true,
       lastmod: act.updatedAt?.timestampValue,
     })),
   });
@@ -908,6 +1220,7 @@ export async function generateNewsSitemapXml(origin: string): Promise<string> {
       title: a.title?.stringValue || '',
       status: a.status?.stringValue,
       deletedAt: a.deletedAt?.timestampValue,
+      isSample: a.isSample?.booleanValue === true,
       publishedAt: a.publishedAt?.timestampValue,
     }))
   );
@@ -923,7 +1236,131 @@ export async function generateRssFeedXml(origin: string): Promise<string> {
       excerpt: a.excerpt?.stringValue || '',
       status: a.status?.stringValue,
       deletedAt: a.deletedAt?.timestampValue,
+      isSample: a.isSample?.booleanValue === true,
       publishedAt: a.publishedAt?.timestampValue,
+      createdAt: a.createdAt?.timestampValue,
     }))
   );
+}
+
+export async function renderSocialMetaHtml(
+  origin: string,
+  kind: 'article' | 'social',
+  slug: string
+): Promise<string> {
+  const cleanOrigin = origin.replace(/\/$/, '');
+  const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const fallbackTitle = 'PRABU SAKTI — Portal Berita & Aksi Sosial';
+  const fallbackDesc =
+    'Portal berita digital independen dan publikasi kegiatan sosial PRABU SAKTI PEDULI dengan standar redaksi terverifikasi.';
+  const fallbackImg = `${cleanOrigin}/assets/prabu-logo-192.png`;
+  const canonicalUrl = `${cleanOrigin}/${kind === 'social' ? 'sosial' : 'berita'}/${cleanSlug}`;
+
+  let title = fallbackTitle;
+  let description = fallbackDesc;
+  let image = fallbackImg;
+  const ogType = kind === 'article' ? 'article' : 'website';
+
+  if (cleanSlug) {
+    const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
+    const collectionId = kind === 'social' ? 'socialActivities' : 'articles';
+    const filters = [
+      {
+        fieldFilter: {
+          field: { fieldPath: 'slug' },
+          op: 'EQUAL',
+          value: { stringValue: cleanSlug },
+        },
+      },
+      {
+        fieldFilter: {
+          field: { fieldPath: 'status' },
+          op: 'EQUAL',
+          value: { stringValue: 'PUBLISHED' },
+        },
+      },
+    ];
+    if (kind === 'social') {
+      filters.push({
+        fieldFilter: {
+          field: { fieldPath: 'publicationConsentConfirmed' },
+          op: 'EQUAL',
+          value: { booleanValue: true } as unknown as { stringValue: string },
+        },
+      });
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId }],
+              where: { compositeFilter: { op: 'AND', filters } },
+              limit: 1,
+            },
+          }),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ document?: FirestoreDocRecord }>;
+        const fields = rows.find((r) => r.document?.fields)?.document?.fields;
+        if (fields && !fields.deletedAt?.timestampValue) {
+          const docTitle = fields.seoTitle?.stringValue || fields.title?.stringValue;
+          const docDesc =
+            fields.seoDescription?.stringValue ||
+            fields.excerpt?.stringValue ||
+            fields.reportSummary?.stringValue;
+          const docImg =
+            fields.ogImageUrl?.stringValue ||
+            fields.featuredImageUrl?.stringValue ||
+            fields.coverImageUrl?.stringValue;
+
+          if (docTitle) title = `${docTitle} — PRABU SAKTI`;
+          if (docDesc) description = docDesc.slice(0, 320);
+          if (docImg) {
+            image = /^https?:\/\//i.test(docImg)
+              ? docImg
+              : `${cleanOrigin}${docImg.startsWith('/') ? docImg : `/${docImg}`}`;
+          }
+        }
+      }
+    } catch {
+      // Fall back to default metadata
+    }
+  }
+
+  return `<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <title>${escapeHtmlAttr(title)}</title>
+    <meta name="description" content="${escapeHtmlAttr(description)}" />
+    <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />
+    <meta property="og:title" content="${escapeHtmlAttr(title)}" />
+    <meta property="og:description" content="${escapeHtmlAttr(description)}" />
+    <meta property="og:type" content="${ogType}" />
+    <meta property="og:locale" content="id_ID" />
+    <meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />
+    <meta property="og:image" content="${escapeHtmlAttr(image)}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${escapeHtmlAttr(title)}" />
+    <meta name="twitter:description" content="${escapeHtmlAttr(description)}" />
+    <meta name="twitter:image" content="${escapeHtmlAttr(image)}" />
+  </head>
+  <body>
+    <main>
+      <h1>${escapeHtmlAttr(title)}</h1>
+      <p>${escapeHtmlAttr(description)}</p>
+      <p><a href="${escapeHtmlAttr(canonicalUrl)}">${escapeHtmlAttr(canonicalUrl)}</a></p>
+    </main>
+  </body>
+</html>`;
 }

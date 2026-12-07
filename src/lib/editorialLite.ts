@@ -125,3 +125,50 @@ export function isSafeHttpUrl(url: string): boolean {
     return false;
   }
 }
+
+export interface KeyValueStorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+}
+
+const VIEW_DEDUP_STORAGE_KEY = 'prabusakti_viewed_articles';
+
+export function hasViewedArticleToday(
+  articleId: string,
+  dateKey: string = getWibDateKey(),
+  storage?: KeyValueStorageLike | null
+): boolean {
+  if (!articleId || !dateKey) return false;
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+    if (!store) return false;
+    const raw = store.getItem(VIEW_DEDUP_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Record<string, string[]>;
+    const ids = Array.isArray(parsed[dateKey]) ? parsed[dateKey] : [];
+    return ids.includes(articleId);
+  } catch {
+    return false;
+  }
+}
+
+export function markArticleViewedToday(
+  articleId: string,
+  dateKey: string = getWibDateKey(),
+  storage?: KeyValueStorageLike | null
+): void {
+  if (!articleId || !dateKey) return;
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+    if (!store) return;
+    const raw = store.getItem(VIEW_DEDUP_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+    const existing = Array.isArray(parsed[dateKey]) ? parsed[dateKey] : [];
+    if (existing.includes(articleId)) return;
+    // Retain only today's dateKey (and at most 150 entries) to keep storage compact
+    const nextIds = [...existing, articleId].slice(-150);
+    store.setItem(VIEW_DEDUP_STORAGE_KEY, JSON.stringify({ [dateKey]: nextIds }));
+  } catch {
+    // Ignore storage errors (private mode / quota)
+  }
+}

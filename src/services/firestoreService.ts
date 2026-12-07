@@ -21,7 +21,9 @@ import {
   estimateReadingTimeMinutes,
   extractUsernameDisplay,
   getWibDateKey,
+  hasViewedArticleToday,
   isArticleDueForPublish,
+  markArticleViewedToday,
   normalizeSlug,
   sanitizeArticleHtml,
 } from '../lib/editorial';
@@ -360,6 +362,9 @@ export async function recordArticleView(articleId: string): Promise<void> {
     return;
   }
   const dateKey = getWibDateKey();
+  if (hasViewedArticleToday(articleId, dateKey)) {
+    return;
+  }
   const docId = `${articleId}__${dateKey}`;
   const ref = doc(db, 'articleViewDaily', docId);
   try {
@@ -380,6 +385,7 @@ export async function recordArticleView(articleId: string): Promise<void> {
         });
       }
     });
+    markArticleViewedToday(articleId, dateKey);
   } catch {
     // Non-blocking telemetry
   }
@@ -1362,13 +1368,13 @@ export async function claimSuperAdminBootstrap(params: {
   displayName: string;
 }): Promise<void> {
   try {
-    await setDoc(doc(db, 'system', 'bootstrap'), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'system', 'bootstrap'), {
       claimed: true,
       ownerUid: params.uid,
       createdAt: serverTimestamp(),
     });
-
-    await setDoc(doc(db, 'roles', params.uid), {
+    batch.set(doc(db, 'roles', params.uid), {
       uid: params.uid,
       email: params.email.trim().toLowerCase(),
       username: params.username.trim().toLowerCase(),
@@ -1377,6 +1383,7 @@ export async function claimSuperAdminBootstrap(params: {
       active: true,
       updatedAt: serverTimestamp(),
     });
+    await batch.commit();
 
     await recordAuditLog({
       actorUid: params.uid,

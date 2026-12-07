@@ -6,10 +6,12 @@ import {
   estimateReadingTimeMinutes,
   extractUsernameDisplay,
   formatWibDate,
+  hasViewedArticleToday,
   isArticleDueForPublish,
   isBreakingActive,
   isInternalUsernameEmail,
   isSafeHttpUrl,
+  markArticleViewedToday,
   normalizeSlug,
   resolveLoginEmail,
   sanitizeArticleHtml,
@@ -22,6 +24,12 @@ import {
   buildRobotsTxt,
   buildRssFeedXml,
   buildSitemapXml,
+  checkRateLimit,
+  clearRateBucketForTests,
+  executeScheduledPublishing,
+  getRateBucketSize,
+  processContactSubmission,
+  validateMediaPayload,
 } from './serverBackend';
 import { decodeFirestoreFields, decodeFirestoreValue } from '../services/publicApi';
 
@@ -194,13 +202,21 @@ test('toAbsoluteUrl preserves external URLs and prefixes relative paths cleanly'
   assert.equal(toAbsoluteUrl(undefined, 'https://prabusakti.id'), '');
 });
 
-test('SEO XML and robots builders escape XML and filter news sitemap by 48h window', () => {
+test('SEO XML and robots builders escape XML, filter sample docs, sort RSS newest-first, and filter news sitemap by 48h window', () => {
   const nowMs = Date.parse('2026-12-06T12:00:00Z');
   const robots = buildRobotsTxt('https://prabusakti.id');
   assert.equal(robots.includes('Disallow: /admin'), true);
   assert.equal(robots.includes('Sitemap: https://prabusakti.id/sitemap.xml'), true);
 
   const docs = [
+    {
+      title: 'Berita Arsip Lama',
+      slug: 'berita-arsip-lama',
+      excerpt: 'Sudah lebih dari 48 jam.',
+      status: 'PUBLISHED',
+      publishedAt: '2026-12-01T08:00:00Z',
+      lastmod: '2026-12-01T08:00:00Z',
+    },
     {
       title: 'Berita & Aksi <Terbaru>',
       slug: 'berita-aksi-terbaru',
@@ -210,12 +226,13 @@ test('SEO XML and robots builders escape XML and filter news sitemap by 48h wind
       lastmod: '2026-12-06T08:00:00Z',
     },
     {
-      title: 'Berita Arsip Lama',
-      slug: 'berita-arsip-lama',
-      excerpt: 'Sudah lebih dari 48 jam.',
+      title: 'Berita Contoh Sample',
+      slug: 'berita-contoh-sample',
+      excerpt: 'Tidak boleh masuk sitemap atau RSS.',
       status: 'PUBLISHED',
-      publishedAt: '2026-12-01T08:00:00Z',
-      lastmod: '2026-12-01T08:00:00Z',
+      isSample: true,
+      publishedAt: '2026-12-06T10:00:00Z',
+      lastmod: '2026-12-06T10:00:00Z',
     },
   ];
 
@@ -234,20 +251,32 @@ test('SEO XML and robots builders escape XML and filter news sitemap by 48h wind
         status: 'PUBLISHED',
         publicationConsentConfirmed: false,
       },
+      {
+        slug: 'aksi-contoh',
+        status: 'PUBLISHED',
+        publicationConsentConfirmed: true,
+        isSample: true,
+      },
     ],
   });
   assert.equal(sitemap.includes('https://prabusakti.id/berita/berita-aksi-terbaru'), true);
   assert.equal(sitemap.includes('https://prabusakti.id/berita/berita-arsip-lama'), true);
+  assert.equal(sitemap.includes('berita-contoh-sample'), false);
   assert.equal(sitemap.includes('https://prabusakti.id/sosial/aksi-sosial-1'), true);
   assert.equal(sitemap.includes('aksi-tanpa-persetujuan'), false);
+  assert.equal(sitemap.includes('aksi-contoh'), false);
 
   const newsSitemap = buildNewsSitemapXml('https://prabusakti.id', docs, nowMs);
   assert.equal(newsSitemap.includes('Berita &amp; Aksi &lt;Terbaru&gt;'), true);
   assert.equal(newsSitemap.includes('berita-arsip-lama'), false);
+  assert.equal(newsSitemap.includes('berita-contoh-sample'), false);
 
   const rss = buildRssFeedXml('https://prabusakti.id', docs);
   assert.equal(rss.includes('<rss version="2.0">'), true);
   assert.equal(rss.includes('Berita &amp; Aksi &lt;Terbaru&gt;'), true);
+  assert.equal(rss.includes('berita-contoh-sample'), false);
+  // Newest article appears before older archive article in RSS
+  assert.ok(rss.indexOf('berita-aksi-terbaru') < rss.indexOf('berita-arsip-lama'));
 });
 
 test('decodeFirestoreFields decodes Firestore REST string, boolean, number, timestamp, array, map, and null values', () => {
@@ -271,5 +300,112 @@ test('decodeFirestoreFields decodes Firestore REST string, boolean, number, time
   assert.deepEqual(decoded.tagSlugs, ['nasional', 'ekonomi']);
   assert.deepEqual(decoded.meta, { verified: true });
   assert.equal(decoded.deletedAt, null);
+});
+
+test('hasViewedArticleToday and markArticleViewedToday deduplicate per article per WIB day', () => {
+  const mem = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+  };
+  assert.equal(hasViewedArticleToday('art-1', '2026-12-07', storage), false);
+  markArticleViewedToday('art-1', '2026-12-07', storage);
+  assert.equal(hasViewedArticleToday('art-1', '2026-12-07', storage), true);
+  assert.equal(hasViewedArticleToday('art-2', '2026-12-07', storage), false);
+  assert.equal(hasViewedArticleToday('art-1', '2026-12-08', storage), false);
+});
+
+test('executeScheduledPublishing rejects unauthorized callers and returns 503 when service account is unconfigured', async () => {
+  const prevSecret = process.env.CRON_SECRET;
+  const prevSa = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  try {
+    process.env.CRON_SECRET = 'test-cron-secret-123';
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+
+    const unauth = await executeScheduledPublishing(undefined);
+    assert.equal(unauth.status, 401);
+    assert.equal(unauth.body.ok, false);
+
+    const unconfigured = await executeScheduledPublishing('Bearer test-cron-secret-123');
+    assert.equal(unconfigured.status, 503);
+    assert.equal(unconfigured.body.ok, false);
+    assert.equal(unconfigured.body.mode, 'unconfigured-service-account');
+  } finally {
+    if (prevSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = prevSecret;
+    if (prevSa === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    else process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevSa;
+  }
+});
+
+test('validateMediaPayload enforces caller authentication, filename extension match, and magic bytes', async () => {
+  clearRateBucketForTests();
+  const jpegBase64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]).toString('base64');
+
+  const noAuth = await validateMediaPayload(
+    { filename: 'foto.jpg', mimeType: 'image/jpeg', sizeBytes: 1024, headerBase64: jpegBase64 },
+    '127.0.0.1',
+    undefined
+  );
+  assert.equal(noAuth.status, 401);
+
+  const mockVerifier = async () => ({ ok: true as const, uid: 'staff-uid-1', role: 'EDITOR' });
+
+  const mismatchExt = await validateMediaPayload(
+    { filename: 'foto.png', mimeType: 'image/jpeg', sizeBytes: 1024, headerBase64: jpegBase64 },
+    '127.0.0.1',
+    'Bearer valid-mock-token',
+    { tokenVerifier: mockVerifier }
+  );
+  assert.equal(mismatchExt.status, 400);
+
+  const valid = await validateMediaPayload(
+    { filename: 'foto.jpg', mimeType: 'image/jpeg', sizeBytes: 1024, headerBase64: jpegBase64 },
+    '127.0.0.1',
+    'Bearer valid-mock-token',
+    { tokenVerifier: mockVerifier }
+  );
+  assert.equal(valid.status, 200);
+  assert.equal(valid.body.valid, true);
+});
+
+test('processContactSubmission reports truthful persistence/email flags and checkRateLimit prunes expired entries', async () => {
+  clearRateBucketForTests();
+  const prevSa = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const prevResend = process.env.RESEND_API_KEY;
+  try {
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    delete process.env.RESEND_API_KEY;
+
+    const honeypotRes = await processContactSubmission(
+      { name: 'Bot', email: 'bot@example.com', subject: 'Spam', message: 'Isi pesan spam panjang', honeypot: 'http://spam' },
+      '10.0.0.1'
+    );
+    assert.equal(honeypotRes.status, 400);
+
+    const okRes = await processContactSubmission(
+      { name: 'Budi Santoso', email: 'budi@example.com', subject: 'Hak Jawab', message: 'Mohon verifikasi data pada berita kemarin.' },
+      '10.0.0.2'
+    );
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.body.ok, true);
+    assert.equal(okRes.body.persistedByServer, false);
+    assert.equal(okRes.body.emailNotified, false);
+    assert.equal(okRes.body.emailConfigured, false);
+
+    // Rate bucket pruning check
+    for (let i = 0; i < 600; i++) {
+      checkRateLimit(`expired-${i}`, 5, 1000, 1000);
+    }
+    checkRateLimit('fresh', 5, 1000, 5000);
+    assert.ok(getRateBucketSize() < 10);
+  } finally {
+    if (prevSa === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    else process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevSa;
+    if (prevResend === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevResend;
+  }
 });
 

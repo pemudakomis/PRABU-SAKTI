@@ -14,6 +14,7 @@ import {
   getClientIp,
   getRequestOrigin,
   processContactSubmission,
+  renderSocialMetaHtml,
   validateMediaPayload,
   verifyAdminSetupCode,
 } from './src/lib/serverBackend.ts';
@@ -43,8 +44,12 @@ app.post('/api/auth/verify-setup-code', (req, res) => {
   return res.status(result.status).json(result.body);
 });
 
-app.post('/api/validate-media', (req, res) => {
-  const result = validateMediaPayload((req.body ?? {}) as Record<string, unknown>, getClientIp(req));
+app.post('/api/validate-media', async (req, res) => {
+  const result = await validateMediaPayload(
+    (req.body ?? {}) as Record<string, unknown>,
+    getClientIp(req),
+    typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+  );
   return res.status(result.status).json(result.body);
 });
 
@@ -60,9 +65,7 @@ app.all('/api/cron/publish-scheduled', async (req, res) => {
   if (req.method !== 'POST' && req.method !== 'GET') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
-  const result = await executeScheduledPublishing(req.headers.authorization, {
-    vercelCronHeader: typeof req.headers['x-vercel-cron'] === 'string' ? req.headers['x-vercel-cron'] : undefined,
-  });
+  const result = await executeScheduledPublishing(req.headers.authorization);
   return res.status(result.status).json(result.body);
 });
 
@@ -108,6 +111,20 @@ app.get('/feed.xml', async (req, res) => {
   const origin = getRequestOrigin(req, PORT);
   const xml = await generateRssFeedXml(origin);
   res.type('application/rss+xml').send(xml);
+});
+
+const SOCIAL_BOT_UA = /(WhatsApp|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot)/i;
+
+app.get(['/berita/:slug', '/sosial/:slug'], async (req, res, next) => {
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+  if (!SOCIAL_BOT_UA.test(ua)) {
+    next();
+    return;
+  }
+  const kind = req.path.startsWith('/sosial/') ? 'social' : 'article';
+  const slug = String(req.params.slug ?? '');
+  const html = await renderSocialMetaHtml(getRequestOrigin(req, PORT), kind, slug);
+  res.type('text/html').send(html);
 });
 
 async function startServer() {

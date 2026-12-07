@@ -471,13 +471,37 @@ export function AdminMediaLibraryPage() {
         throw new Error(localCheck.reason || 'Berkas gagal melewati pemeriksaan magic bytes.');
       }
 
-      // Server-side magic bytes check
+      // Verify complete image decodability before upload to prevent spoofed header payloads
+      const objectUrl = URL.createObjectURL(file);
+      const decodedDims = await new Promise<{ width: number; height: number }>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            resolve({ width: img.naturalWidth, height: img.naturalHeight });
+          } else {
+            reject(new Error('Dimensi gambar tidak valid.'));
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('Berkas bukan gambar utuh yang dapat didekode oleh browser.'));
+        };
+        img.src = objectUrl;
+      });
+
+      // Server-side authenticated magic bytes + MIME consistency check
+      const idToken = await user.getIdToken();
       const headerSlice = bytes.slice(0, 16);
       const headerBase64 = btoa(String.fromCharCode(...headerSlice));
       const serverCheck = await fetch('/api/validate-media', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
+          filename: file.name,
           mimeType: file.type,
           sizeBytes: file.size,
           headerBase64,
@@ -495,8 +519,8 @@ export function AdminMediaLibraryPage() {
       const uploadPreset = String(import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET ?? '').trim();
 
       let finalUrl = '';
-      let width = 0;
-      let height = 0;
+      let width = decodedDims.width;
+      let height = decodedDims.height;
 
       if (cloudName && uploadPreset) {
         const formData = new FormData();
@@ -515,14 +539,14 @@ export function AdminMediaLibraryPage() {
           height?: number;
           error?: { message?: string };
         };
-        if (!cloudRes.ok || !cloudJson.secure_url) {
+        if (!cloudRes.ok || !cloudJson.secure_url || !cloudJson.secure_url.startsWith('https://')) {
           throw new Error(
             cloudJson.error?.message || 'Gagal mengunggah berkas ke Cloudinary.'
           );
         }
         finalUrl = cloudJson.secure_url;
-        width = Number(cloudJson.width ?? 0);
-        height = Number(cloudJson.height ?? 0);
+        width = Number(cloudJson.width ?? decodedDims.width);
+        height = Number(cloudJson.height ?? decodedDims.height);
       } else {
         // Fallback: compact data URL for Firestore-backed preview when Cloudinary is not configured
         const dataUrl = await new Promise<string>((resolve, reject) => {
