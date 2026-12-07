@@ -5,7 +5,7 @@ import {
   verifyAdminSetupCode,
   type NodeHttpRequestLike,
   type NodeHttpResponseLike,
-} from '../../src/lib/serverBackend';
+} from '../_lib/serverBackend.js';
 
 export default async function handler(req: NodeHttpRequestLike, res: NodeHttpResponseLike) {
   if (req.method !== 'POST') {

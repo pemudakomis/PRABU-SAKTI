@@ -176,6 +176,7 @@ export function constantTimeEquals(aStr: string, bStr: string): boolean {
 
 export interface NodeHttpRequestLike {
   method?: string;
+  url?: string;
   headers: Record<string, string | string[] | undefined>;
   body?: unknown;
   query?: Record<string, unknown>;

@@ -30,7 +30,7 @@ import {
   getRateBucketSize,
   processContactSubmission,
   validateMediaPayload,
-} from './serverBackend';
+} from '../../api/_lib/serverBackend.js';
 import { decodeFirestoreFields, decodeFirestoreValue } from '../services/publicApi';
 
 test('normalizeSlug normalizes Indonesian titles and strips unsafe characters', () => {

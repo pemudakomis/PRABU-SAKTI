@@ -17,7 +17,7 @@ import {
   renderSocialMetaHtml,
   validateMediaPayload,
   verifyAdminSetupCode,
-} from './src/lib/serverBackend.ts';
+} from './api/_lib/serverBackend.js';
 
 const PORT = 3000;
 const app = express();

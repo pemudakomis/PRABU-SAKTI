@@ -8,14 +8,32 @@ import {
   sendText,
   type NodeHttpRequestLike,
   type NodeHttpResponseLike,
-} from '../src/lib/serverBackend';
+} from './_lib/serverBackend.js';
+
+function getQueryParam(req: NodeHttpRequestLike, key: string): string {
+  const fromQuery = req.query?.[key];
+  if (Array.isArray(fromQuery)) {
+    return typeof fromQuery[0] === 'string' ? fromQuery[0] : '';
+  }
+  if (typeof fromQuery === 'string') {
+    return fromQuery;
+  }
+  if (typeof req.url === 'string' && req.url.includes('?')) {
+    try {
+      const parsed = new URL(req.url, 'http://localhost');
+      return parsed.searchParams.get(key) ?? '';
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
 
 export default async function handler(req: NodeHttpRequestLike, res: NodeHttpResponseLike) {
   res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
 
   const origin = getRequestOrigin(req, 443);
-  const rawType = req.query?.type;
-  const type = Array.isArray(rawType) ? rawType[0] : typeof rawType === 'string' ? rawType : '';
+  const type = getQueryParam(req, 'type');
 
   if (type === 'robots') {
     sendText(res, 200, 'text/plain', buildRobotsTxt(origin));
@@ -41,10 +59,9 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
   }
 
   if (type === 'meta') {
-    const rawKind = req.query?.kind;
-    const kind = (Array.isArray(rawKind) ? rawKind[0] : rawKind) === 'social' ? 'social' : 'article';
-    const rawSlug = req.query?.slug;
-    const slug = Array.isArray(rawSlug) ? String(rawSlug[0] ?? '') : typeof rawSlug === 'string' ? rawSlug : '';
+    const rawKind = getQueryParam(req, 'kind');
+    const kind = rawKind === 'social' ? 'social' : 'article';
+    const slug = getQueryParam(req, 'slug');
     const html = await renderSocialMetaHtml(origin, kind, slug);
     sendText(res, 200, 'text/html', html);
     return;
