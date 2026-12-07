@@ -513,10 +513,10 @@ service cloud.firestore {
           (isAuthor() && get(/databases/$(database)/documents/articles/$(articleId)).data.authorUid == request.auth.uid)
         );
         allow create: if isValidId(articleId) && isValidId(revisionId) && isAuthor() &&
-          exists(/databases/$(database)/documents/articles/$(articleId)) &&
+          existsAfter(/databases/$(database)/documents/articles/$(articleId)) &&
           isValidArticleRevision(incoming(), articleId) && (
             isEditor() ||
-            get(/databases/$(database)/documents/articles/$(articleId)).data.authorUid == request.auth.uid
+            getAfter(/databases/$(database)/documents/articles/$(articleId)).data.authorUid == request.auth.uid
           );
         allow update, delete: if false;
       }
