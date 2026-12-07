@@ -3,15 +3,12 @@ import { Check, Copy, Share2 } from 'lucide-react';
 import {
   formatWibDate,
   getContentOriginLabel,
-  sanitizeArticleHtml,
-} from '../../lib/editorial';
+} from '../../lib/editorialLite';
+import { sanitizeArticleHtml } from '../../lib/editorial';
 import { AppLink, useRouter } from '../../lib/router';
 import { OFFICIAL_LOGO_PATH } from '../../lib/seedData';
 import { getSiteOrigin, toAbsoluteUrl, useDocumentSeo } from '../../lib/seo';
-import {
-  fetchPublishedArticleBySlug,
-  recordArticleView,
-} from '../../services/firestoreService';
+import { fetchPublicArticleBySlug } from '../../services/publicApi';
 import { SafeImage } from '../shared/SafeImage';
 import type { Article, SiteSetting } from '../../types/editorial';
 
@@ -32,7 +29,7 @@ export function ArticleDetailPage({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchPublishedArticleBySlug(slug)
+    fetchPublicArticleBySlug(slug)
       .then((res) => {
         if (!active) return;
         if (res.redirectedTo) {
@@ -42,7 +39,12 @@ export function ArticleDetailPage({
         setArticle(res.article);
         setLoading(false);
         if (res.article) {
-          void recordArticleView(res.article.id);
+          const articleId = res.article.id;
+          setTimeout(() => {
+            void import('../../services/firestoreService').then((m) =>
+              m.recordArticleView(articleId)
+            );
+          }, 1200);
         }
       })
       .catch(() => {
@@ -135,7 +137,7 @@ export function ArticleDetailPage({
         <h1 className="font-editorial text-3xl font-bold text-[#081B3A] mb-3">
           Artikel Tidak Tersedia
         </h1>
-        <p className="text-sm text-[#64748B] mb-8">
+        <p className="text-sm text-[#475569] mb-8">
           Berita yang Anda cari tidak ditemukan atau belum diterbitkan secara publik.
         </p>
         <AppLink
@@ -183,7 +185,7 @@ export function ArticleDetailPage({
   return (
     <article className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
       {/* Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="text-xs text-[#64748B] mb-6 flex flex-wrap items-center gap-2">
+      <nav aria-label="Breadcrumb" className="text-xs text-[#475569] mb-6 flex flex-wrap items-center gap-2">
         <AppLink href="/" className="hover:text-[#081B3A]">
           Beranda
         </AppLink>
@@ -198,7 +200,7 @@ export function ArticleDetailPage({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
         <div className="lg:col-span-8">
           <header className="mb-6">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3">
               <AppLink
                 href={`/kategori/${article.categorySlug}`}
                 className="font-semibold uppercase tracking-wider text-[#B52335] hover:underline"
@@ -216,12 +218,12 @@ export function ArticleDetailPage({
             </h1>
 
             {article.subtitle && (
-              <p className="text-lg text-[#64748B] leading-relaxed mb-4">
+              <p className="text-lg text-[#475569] leading-relaxed mb-4">
                 {article.subtitle}
               </p>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-4 py-4 border-t border-b border-slate-200 text-xs text-[#64748B]">
+            <div className="flex flex-wrap items-center justify-between gap-4 py-4 border-t border-b border-slate-200 text-xs text-[#475569]">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>Oleh</span>
                 <AppLink
@@ -293,7 +295,7 @@ export function ArticleDetailPage({
                 priority
               />
               {article.featuredImageCaption && (
-                <figcaption className="text-xs text-[#64748B] italic mt-2">
+                <figcaption className="text-xs text-[#475569] italic mt-2">
                   {article.featuredImageCaption}
                 </figcaption>
               )}
@@ -307,7 +309,7 @@ export function ArticleDetailPage({
           />
 
           {article.sourceAttribution && (
-            <div className="mt-8 pt-4 border-t border-slate-200 text-xs text-[#64748B]">
+            <div className="mt-8 pt-4 border-t border-slate-200 text-xs text-[#475569]">
               <span className="font-semibold text-[#172033]">Sumber / Keterangan:</span>{' '}
               {article.sourceAttribution}
             </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Menu, Search, X } from 'lucide-react';
-import { formatWibDate } from '../../lib/editorial';
+import { formatWibDate } from '../../lib/editorialLite';
 import { AppLink, useRouter } from '../../lib/router';
 import { BrandLogo } from '../shared/BrandLogo';
 import type { Category, SiteSetting } from '../../types/editorial';
@@ -75,7 +75,7 @@ export function PublicLayout({
       </a>
 
       {/* Quiet Editorial Top Strip (non-sticky to preserve mobile viewport) */}
-      <div className="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#64748B]">
+      <div className="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
           <p className="truncate">{siteSettings.tagline}</p>
           <time className="font-mono-tabular whitespace-nowrap shrink-0 hidden sm:inline">

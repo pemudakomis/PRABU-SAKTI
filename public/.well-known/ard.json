@@ -1,0 +1,46 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "PRABU SAKTI",
+    "identifier": "prabusakti.vercel.app"
+  },
+  "entries": [
+    {
+      "@context": "https://agenticresourcediscovery.org/context/v1",
+      "identifier": "urn:air:prabusakti.vercel.app:docs:llms-overview",
+      "displayName": "PRABU SAKTI Editorial & Social Overview (llms.txt)",
+      "type": "text/markdown",
+      "url": "https://prabusakti.vercel.app/llms.txt",
+      "description": "Ringkasan struktur portal berita PRABU SAKTI, daftar rubrik kategori, pedoman media siber, dan rubrik kegiatan sosial PRABU SAKTI PEDULI.",
+      "representativeQueries": [
+        "Apa itu portal berita PRABU SAKTI dan program PRABU SAKTI PEDULI?",
+        "Rubrik berita apa saja yang tersedia di PRABU SAKTI?",
+        "Bagaimana pedoman pemberitaan dan pengajuan hak jawab di PRABU SAKTI?"
+      ]
+    },
+    {
+      "@context": "https://agenticresourcediscovery.org/context/v1",
+      "identifier": "urn:air:prabusakti.vercel.app:feeds:rss-berita",
+      "displayName": "PRABU SAKTI RSS 2.0 Feed",
+      "type": "application/rss+xml",
+      "url": "https://prabusakti.vercel.app/feed.xml",
+      "description": "Umpan sindikasi RSS 2.0 berisi artikel berita terbaru yang telah diterbitkan oleh meja redaksi PRABU SAKTI.",
+      "representativeQueries": [
+        "Berita terbaru apa yang terbit di PRABU SAKTI hari ini?",
+        "Daftar artikel berita terkini dari redaksi PRABU SAKTI"
+      ]
+    },
+    {
+      "@context": "https://agenticresourcediscovery.org/context/v1",
+      "identifier": "urn:air:prabusakti.vercel.app:feeds:sitemap",
+      "displayName": "PRABU SAKTI XML Sitemap",
+      "type": "application/xml",
+      "url": "https://prabusakti.vercel.app/sitemap.xml",
+      "description": "Peta indeks XML seluruh halaman publik, rubrik kategori, artikel berita, dan laporan kegiatan sosial PRABU SAKTI PEDULI.",
+      "representativeQueries": [
+        "Semua URL berita dan laporan sosial yang dipublikasikan PRABU SAKTI",
+        "Daftar kategori dan arsip kegiatan PRABU SAKTI PEDULI"
+      ]
+    }
+  ]
+}

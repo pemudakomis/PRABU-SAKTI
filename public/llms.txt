@@ -1,0 +1,27 @@
+# PRABU SAKTI
+
+> Portal berita digital independen dengan standar redaksi terverifikasi serta publikasi aksi sosial PRABU SAKTI PEDULI.
+
+## Navigasi Utama
+
+- [Beranda PRABU SAKTI](https://prabusakti.vercel.app/): Berita utama, berita pilihan redaksi, dan kabar terkini.
+- [PRABU SAKTI PEDULI](https://prabusakti.vercel.app/sosial): Program kemanusiaan, penyaluran bantuan, dan laporan lapangan terverifikasi.
+- [Tentang Kami](https://prabusakti.vercel.app/tentang-kami): Profil platform media dan gerakan sosial PRABU SAKTI.
+- [Susunan Redaksi](https://prabusakti.vercel.app/redaksi): Struktur pengelola dan penanggung jawab pemberitaan.
+- [Kontak Redaksi](https://prabusakti.vercel.app/kontak): Pengajuan hak jawab, koreksi berita, dan koordinasi program sosial.
+
+## Rubrik & Pedoman
+
+- [Nasional](https://prabusakti.vercel.app/kategori/nasional): Liputan kebijakan publik dan isu strategis nasional.
+- [Ekonomi](https://prabusakti.vercel.app/kategori/ekonomi): Berita perdagangan, UMKM, dan logistik nasional.
+- [Pendidikan](https://prabusakti.vercel.app/kategori/pendidikan): Perkembangan pendidikan dan literasi masyarakat.
+- [Sosial](https://prabusakti.vercel.app/kategori/sosial): Pemberdayaan komunitas dan kesejahteraan warga.
+- [Pedoman Pemberitaan Media Siber](https://prabusakti.vercel.app/pedoman-pemberitaan): Acuan kode etik jurnalistik dan verifikasi berita.
+- [Kebijakan Koreksi & Hak Jawab](https://prabusakti.vercel.app/kebijakan-koreksi): Prosedur ralat dan pemutakhiran berita.
+- [Kebijakan Privasi](https://prabusakti.vercel.app/kebijakan-privasi): Perlindungan data pengunjung dan penerima program sosial.
+
+## Sindikasi & Indeks
+
+- [RSS Feed (XML)](https://prabusakti.vercel.app/feed.xml): Umpan sindikasi RSS 2.0 berita terbaru.
+- [Sitemap Utama](https://prabusakti.vercel.app/sitemap.xml): Indeks URL berita, rubrik, dan laporan sosial.
+- [News Sitemap](https://prabusakti.vercel.app/news-sitemap.xml): Indeks berita terbit 48 jam terakhir.

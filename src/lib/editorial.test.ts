@@ -13,6 +13,7 @@ import {
   normalizeSlug,
   resolveLoginEmail,
   sanitizeArticleHtml,
+  selectTickerArticles,
   validateImageMagicBytes,
 } from './editorial';
 import { toAbsoluteUrl } from './seo';
@@ -22,6 +23,7 @@ import {
   buildRssFeedXml,
   buildSitemapXml,
 } from './serverBackend';
+import { decodeFirestoreFields, decodeFirestoreValue } from '../services/publicApi';
 
 test('normalizeSlug normalizes Indonesian titles and strips unsafe characters', () => {
   assert.equal(normalizeSlug('  Ekonomi Maritim & Pelabuhan Nusantara! 2026  '), 'ekonomi-maritim-pelabuhan-nusantara-2026');
@@ -98,6 +100,25 @@ test('isBreakingActive respects expiry timestamp', () => {
     false
   );
   assert.equal(isBreakingActive({ isBreaking: false, breakingUntil: null }, now), false);
+});
+
+test('selectTickerArticles automatically includes latest articles and prioritizes active breaking items', () => {
+  const now = new Date('2026-12-06T12:00:00Z');
+  assert.deepEqual(selectTickerArticles([], { now }), []);
+
+  const items = [
+    { id: 'a1', isBreaking: false, breakingUntil: null },
+    { id: 'a2', isBreaking: true, breakingUntil: '2026-12-06T11:00:00Z' },
+    { id: 'a3', isBreaking: true, breakingUntil: '2026-12-06T15:00:00Z' },
+    { id: 'a4', isBreaking: false, breakingUntil: null },
+    { id: 'a3', isBreaking: true, breakingUntil: '2026-12-06T15:00:00Z' },
+  ];
+
+  const selected = selectTickerArticles(items, { maxItems: 3, now });
+  assert.deepEqual(
+    selected.map((x) => x.id),
+    ['a3', 'a1', 'a2']
+  );
 });
 
 test('isArticleDueForPublish matches only non-deleted SCHEDULED articles at or past scheduledAt', () => {
@@ -227,5 +248,28 @@ test('SEO XML and robots builders escape XML and filter news sitemap by 48h wind
   const rss = buildRssFeedXml('https://prabusakti.id', docs);
   assert.equal(rss.includes('<rss version="2.0">'), true);
   assert.equal(rss.includes('Berita &amp; Aksi &lt;Terbaru&gt;'), true);
+});
+
+test('decodeFirestoreFields decodes Firestore REST string, boolean, number, timestamp, array, map, and null values', () => {
+  assert.equal(decodeFirestoreValue({ nullValue: null }), null);
+  assert.equal(decodeFirestoreValue(undefined), null);
+  const decoded = decodeFirestoreFields({
+    title: { stringValue: 'Berita Uji' },
+    isBreaking: { booleanValue: true },
+    readingTimeMinutes: { integerValue: '4' },
+    score: { doubleValue: 99.5 },
+    publishedAt: { timestampValue: '2026-12-06T10:00:00Z' },
+    tagSlugs: { arrayValue: { values: [{ stringValue: 'nasional' }, { stringValue: 'ekonomi' }] } },
+    meta: { mapValue: { fields: { verified: { booleanValue: true } } } },
+    deletedAt: { nullValue: null },
+  });
+  assert.equal(decoded.title, 'Berita Uji');
+  assert.equal(decoded.isBreaking, true);
+  assert.equal(decoded.readingTimeMinutes, 4);
+  assert.equal(decoded.score, 99.5);
+  assert.equal(decoded.publishedAt, '2026-12-06T10:00:00Z');
+  assert.deepEqual(decoded.tagSlugs, ['nasional', 'ekonomi']);
+  assert.deepEqual(decoded.meta, { verified: true });
+  assert.equal(decoded.deletedAt, null);
 });
 

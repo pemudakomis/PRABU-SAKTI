@@ -7,7 +7,7 @@
   --color-white: #FFFFFF;
   --color-offwhite: #F4F5F7;
   --color-ink: #172033;
-  --color-muted: #64748B;
+  --color-muted: #475569;
 }
 
 @layer base {
@@ -152,6 +152,27 @@
   color: #94a3b8;
   pointer-events: none;
   height: 0;
+}
+
+@keyframes prabu-ticker-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.prabu-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: prabu-ticker-scroll 36s linear infinite;
+}
+
+.prabu-ticker-wrapper:hover .prabu-ticker-track,
+.prabu-ticker-wrapper:focus-within .prabu-ticker-track,
+.prabu-ticker-track[data-paused='true'] {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {

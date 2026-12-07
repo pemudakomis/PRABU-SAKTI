@@ -1,12 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
-import { ArticleDetailPage } from './components/public/ArticleDetailPage';
 import { HomePage } from './components/public/HomePage';
 import { PublicLayout } from './components/public/PublicLayout';
-import { SocialDetailPage, SocialListPage } from './components/public/SocialPages';
-import { ContactPage, StaticContentPage } from './components/public/StaticAndContactPages';
-import { SearchPage, TaxonomyArchivePage } from './components/public/TaxonomyPages';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
-import { AuthProvider } from './context/AuthContext';
 import { AppLink, RouterProvider, useRouter } from './lib/router';
 import {
   DEFAULT_SITE_SETTING,
@@ -18,16 +13,16 @@ import {
 } from './lib/seedData';
 import { useDocumentSeo } from './lib/seo';
 import {
-  fetchArticleViewTotals,
-  fetchAuthors,
-  fetchCategories,
-  fetchPublishedArticles,
-  fetchPublishedSocialActivities,
-  fetchSiteSettings,
-  fetchSocialPrograms,
-  fetchStaffMembers,
-  fetchTags,
-} from './services/firestoreService';
+  fetchPublicArticleViewTotals,
+  fetchPublicAuthors,
+  fetchPublicCategories,
+  fetchPublicPublishedArticles,
+  fetchPublicSiteSettings,
+  fetchPublicSocialActivities,
+  fetchPublicSocialPrograms,
+  fetchPublicStaffMembers,
+  fetchPublicTags,
+} from './services/publicApi';
 import type {
   Article,
   Author,
@@ -40,6 +35,27 @@ import type {
 } from './types/editorial';
 
 const AdminRouter = React.lazy(() => import('./components/admin/AdminRouter'));
+const ArticleDetailPage = React.lazy(() =>
+  import('./components/public/ArticleDetailPage').then((m) => ({ default: m.ArticleDetailPage }))
+);
+const SocialListPage = React.lazy(() =>
+  import('./components/public/SocialPages').then((m) => ({ default: m.SocialListPage }))
+);
+const SocialDetailPage = React.lazy(() =>
+  import('./components/public/SocialPages').then((m) => ({ default: m.SocialDetailPage }))
+);
+const StaticContentPage = React.lazy(() =>
+  import('./components/public/StaticAndContactPages').then((m) => ({ default: m.StaticContentPage }))
+);
+const ContactPage = React.lazy(() =>
+  import('./components/public/StaticAndContactPages').then((m) => ({ default: m.ContactPage }))
+);
+const TaxonomyArchivePage = React.lazy(() =>
+  import('./components/public/TaxonomyPages').then((m) => ({ default: m.TaxonomyArchivePage }))
+);
+const SearchPage = React.lazy(() =>
+  import('./components/public/TaxonomyPages').then((m) => ({ default: m.SearchPage }))
+);
 
 const STATIC_PAGE_SLUGS = new Set([
   'tentang-kami',
@@ -49,6 +65,16 @@ const STATIC_PAGE_SLUGS = new Set([
   'kebijakan-koreksi',
   'disclaimer',
 ]);
+
+function PublicRouteFallback() {
+  return (
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-4" aria-busy="true">
+      <div className="h-5 w-48 bg-slate-200 rounded animate-pulse" />
+      <div className="h-10 w-full bg-slate-200 rounded animate-pulse" />
+      <div className="aspect-[16/9] w-full bg-slate-200 rounded animate-pulse" />
+    </div>
+  );
+}
 
 function NotFoundPage({ siteSettings }: { siteSettings: SiteSetting }) {
   useDocumentSeo({
@@ -66,7 +92,7 @@ function NotFoundPage({ siteSettings }: { siteSettings: SiteSetting }) {
       <h1 className="font-editorial text-3xl sm:text-4xl font-bold text-[#081B3A] mb-3">
         Tautan Tidak Tersedia
       </h1>
-      <p className="text-sm text-[#64748B] mb-8 max-w-md mx-auto">
+      <p className="text-sm text-[#475569] mb-8 max-w-md mx-auto">
         Halaman yang Anda buka mungkin telah dipindahkan atau belum dipublikasikan oleh redaksi.
       </p>
       <div className="flex flex-wrap justify-center gap-3">
@@ -101,30 +127,25 @@ function AppShell() {
   const [isSampleData, setIsSampleData] = useState<boolean>(false);
   const [publicLoading, setPublicLoading] = useState<boolean>(true);
   const [publicError, setPublicError] = useState<boolean>(false);
+  const [secondaryLoaded, setSecondaryLoaded] = useState<boolean>(false);
+
+  const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
 
   const loadPublicData = useCallback(async () => {
     setPublicError(false);
     try {
-      const [settings, cats, tgs, auths, arts, progs, acts, staff, views] = await Promise.all([
-        fetchSiteSettings(),
-        fetchCategories(),
-        fetchTags(),
-        fetchAuthors(),
-        fetchPublishedArticles(),
-        fetchSocialPrograms(),
-        fetchPublishedSocialActivities(),
-        fetchStaffMembers(false),
-        fetchArticleViewTotals(),
+      const [settings, cats, arts, acts, views] = await Promise.all([
+        fetchPublicSiteSettings(),
+        fetchPublicCategories(),
+        fetchPublicPublishedArticles(),
+        fetchPublicSocialActivities(),
+        fetchPublicArticleViewTotals(),
       ]);
       setSiteSettings(settings);
       setCategories(cats.items);
-      setTags(tgs);
-      setAuthors(auths);
       setArticles(arts.items);
       setIsSampleData(arts.isFallback);
-      setPrograms(progs.items);
       setActivities(acts.items);
-      setStaffMembers(staff);
       setViewTotals(views);
     } catch {
       setPublicError(true);
@@ -134,25 +155,64 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    void loadPublicData();
-  }, [loadPublicData]);
+    if (!isAdminRoute) {
+      void loadPublicData();
+    }
+  }, [isAdminRoute, loadPublicData]);
 
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+  const trimmedPath = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
+  const needsSecondaryMetadata =
+    trimmedPath.startsWith('/kategori/') ||
+    trimmedPath.startsWith('/tag/') ||
+    trimmedPath.startsWith('/penulis/') ||
+    trimmedPath === '/sosial' ||
+    trimmedPath === '/redaksi';
+
+  useEffect(() => {
+    if (!needsSecondaryMetadata || secondaryLoaded) return;
+    let active = true;
+    Promise.all([
+      fetchPublicTags(),
+      fetchPublicAuthors(),
+      fetchPublicSocialPrograms(),
+      fetchPublicStaffMembers(),
+    ])
+      .then(([tgs, auths, progs, staff]) => {
+        if (!active) return;
+        setTags(tgs);
+        setAuthors(auths);
+        setPrograms(progs.items);
+        setStaffMembers(staff);
+        setSecondaryLoaded(true);
+      })
+      .catch(() => {
+        // Non-blocking fallback to initial arrays
+      });
+    return () => {
+      active = false;
+    };
+  }, [needsSecondaryMetadata, secondaryLoaded]);
+
+  if (isAdminRoute) {
     return (
       <Suspense
         fallback={
-          <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center text-sm text-[#64748B]">
+          <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center text-sm text-[#475569]">
             Memuat portal redaksi...
           </div>
         }
       >
-        <AdminRouter onDatabaseMutated={() => void loadPublicData()} />
+        <AdminRouter
+          onDatabaseMutated={() => {
+            setSecondaryLoaded(false);
+            void loadPublicData();
+          }}
+        />
       </Suspense>
     );
   }
 
   let content: React.ReactNode;
-  const trimmedPath = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
 
   if (trimmedPath === '/') {
     content = (
@@ -169,79 +229,101 @@ function AppShell() {
   } else if (trimmedPath.startsWith('/berita/')) {
     const slug = decodeURIComponent(trimmedPath.slice('/berita/'.length));
     content = (
-      <ArticleDetailPage
-        slug={slug}
-        allPublished={articles}
-        siteSettings={siteSettings}
-      />
+      <Suspense fallback={<PublicRouteFallback />}>
+        <ArticleDetailPage
+          slug={slug}
+          allPublished={articles}
+          siteSettings={siteSettings}
+        />
+      </Suspense>
     );
   } else if (trimmedPath.startsWith('/kategori/')) {
     const slug = decodeURIComponent(trimmedPath.slice('/kategori/'.length));
     content = (
-      <TaxonomyArchivePage
-        mode="category"
-        slug={slug}
-        articles={articles}
-        categories={categories}
-        tags={tags}
-        authors={authors}
-        siteSettings={siteSettings}
-      />
+      <Suspense fallback={<PublicRouteFallback />}>
+        <TaxonomyArchivePage
+          mode="category"
+          slug={slug}
+          articles={articles}
+          categories={categories}
+          tags={tags}
+          authors={authors}
+          siteSettings={siteSettings}
+        />
+      </Suspense>
     );
   } else if (trimmedPath.startsWith('/tag/')) {
     const slug = decodeURIComponent(trimmedPath.slice('/tag/'.length));
     content = (
-      <TaxonomyArchivePage
-        mode="tag"
-        slug={slug}
-        articles={articles}
-        categories={categories}
-        tags={tags}
-        authors={authors}
-        siteSettings={siteSettings}
-      />
+      <Suspense fallback={<PublicRouteFallback />}>
+        <TaxonomyArchivePage
+          mode="tag"
+          slug={slug}
+          articles={articles}
+          categories={categories}
+          tags={tags}
+          authors={authors}
+          siteSettings={siteSettings}
+        />
+      </Suspense>
     );
   } else if (trimmedPath.startsWith('/penulis/')) {
     const slug = decodeURIComponent(trimmedPath.slice('/penulis/'.length));
     content = (
-      <TaxonomyArchivePage
-        mode="author"
-        slug={slug}
-        articles={articles}
-        categories={categories}
-        tags={tags}
-        authors={authors}
-        siteSettings={siteSettings}
-      />
+      <Suspense fallback={<PublicRouteFallback />}>
+        <TaxonomyArchivePage
+          mode="author"
+          slug={slug}
+          articles={articles}
+          categories={categories}
+          tags={tags}
+          authors={authors}
+          siteSettings={siteSettings}
+        />
+      </Suspense>
     );
   } else if (trimmedPath === '/pencarian') {
-    content = <SearchPage articles={articles} siteSettings={siteSettings} />;
+    content = (
+      <Suspense fallback={<PublicRouteFallback />}>
+        <SearchPage articles={articles} siteSettings={siteSettings} />
+      </Suspense>
+    );
   } else if (trimmedPath === '/sosial') {
     content = (
-      <SocialListPage
-        programs={programs}
-        activities={activities}
-        siteSettings={siteSettings}
-      />
+      <Suspense fallback={<PublicRouteFallback />}>
+        <SocialListPage
+          programs={programs}
+          activities={activities}
+          siteSettings={siteSettings}
+        />
+      </Suspense>
     );
   } else if (trimmedPath.startsWith('/sosial/')) {
     const slug = decodeURIComponent(trimmedPath.slice('/sosial/'.length));
     content = (
-      <SocialDetailPage
-        slug={slug}
-        allActivities={activities}
-        siteSettings={siteSettings}
-      />
+      <Suspense fallback={<PublicRouteFallback />}>
+        <SocialDetailPage
+          slug={slug}
+          allActivities={activities}
+          siteSettings={siteSettings}
+        />
+      </Suspense>
     );
   } else if (trimmedPath === '/kontak') {
-    content = <ContactPage siteSettings={siteSettings} />;
+    content = (
+      <Suspense fallback={<PublicRouteFallback />}>
+        <ContactPage siteSettings={siteSettings} />
+      </Suspense>
+    );
   } else if (STATIC_PAGE_SLUGS.has(trimmedPath.slice(1))) {
     content = (
-      <StaticContentPage
-        slug={trimmedPath.slice(1)}
-        staffMembers={staffMembers}
-        siteSettings={siteSettings}
-      />
+      <Suspense fallback={<PublicRouteFallback />}>
+        <StaticContentPage
+          slug={trimmedPath.slice(1)}
+          staffMembers={staffMembers}
+          siteSettings={siteSettings}
+        />
+      </Suspense>
     );
   } else {
     content = <NotFoundPage siteSettings={siteSettings} />;
@@ -277,9 +359,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <RouterProvider>
-        <AuthProvider>
-          <AppShell />
-        </AuthProvider>
+        <AppShell />
       </RouterProvider>
     </ErrorBoundary>
   );

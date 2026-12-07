@@ -3,12 +3,13 @@ import { ArrowRight, Calendar, HeartHandshake, MapPin } from 'lucide-react';
 import {
   formatWibDate,
   getContentOriginLabel,
-  isBreakingActive,
-} from '../../lib/editorial';
+  selectTickerArticles,
+} from '../../lib/editorialLite';
 import { AppLink } from '../../lib/router';
 import { OFFICIAL_LOGO_PATH } from '../../lib/seedData';
 import { getSiteOrigin, useDocumentSeo } from '../../lib/seo';
 import { SafeImage } from '../shared/SafeImage';
+import { NewsTicker } from './NewsTicker';
 import type {
   Article,
   Category,
@@ -67,10 +68,10 @@ export function HomePage({
     jsonLd,
   });
 
-  // Breaking news (only if enabled & unexpired)
-  const breakingArticle = useMemo(() => {
-    if (!siteSettings.breakingBannerEnabled) return null;
-    return articles.find((a) => isBreakingActive(a)) ?? null;
+  // Automatic news ticker (active breaking news prioritized, followed by latest published articles)
+  const tickerArticles = useMemo(() => {
+    if (!siteSettings.breakingBannerEnabled) return [];
+    return selectTickerArticles(articles, { maxItems: 8 });
   }, [articles, siteSettings.breakingBannerEnabled]);
 
   // Editorial independence: ORGANIZATION content cannot become hero headline unless explicitly marked isHeadline
@@ -136,7 +137,7 @@ export function HomePage({
   return (
     <div>
       {isSampleData && (
-        <div className="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#64748B]">
+        <div className="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
             <span>
               Menampilkan katalog pratinjau berlabel [CONTOH]. Masuk ke Dashboard Admin untuk memuat atau menerbitkan berita resmi.
@@ -151,22 +152,8 @@ export function HomePage({
         </div>
       )}
 
-      {/* Breaking News Strip (shown strictly when active & unexpired) */}
-      {breakingArticle && (
-        <div className="bg-[#B52335] text-white">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center gap-3 text-sm">
-            <span className="font-mono-tabular text-xs font-semibold uppercase tracking-wider bg-[#081B3A] text-white px-2 py-0.5 rounded shrink-0">
-              Terkini
-            </span>
-            <AppLink
-              href={`/berita/${breakingArticle.slug}`}
-              className="font-medium hover:underline truncate"
-            >
-              {breakingArticle.title}
-            </AppLink>
-          </div>
-        </div>
-      )}
+      {/* Automatic News Ticker for Latest & Breaking News */}
+      <NewsTicker articles={tickerArticles} />
 
       {/* Hero Lead Story */}
       {heroArticle ? (
@@ -187,7 +174,7 @@ export function HomePage({
             </div>
 
             <div className="lg:col-span-5 flex flex-col justify-center">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3">
                 <span className="font-semibold uppercase tracking-wider text-[#B52335]">
                   Berita Utama
                 </span>
@@ -215,7 +202,7 @@ export function HomePage({
                 {heroArticle.excerpt}
               </p>
 
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#64748B] pt-4 border-t border-slate-200">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] pt-4 border-t border-slate-200">
                 <AppLink
                   href={`/penulis/${heroArticle.authorSlug}`}
                   className="font-medium text-[#172033] hover:underline"
@@ -239,7 +226,7 @@ export function HomePage({
           <h1 className="font-editorial text-3xl font-bold text-[#081B3A] mb-3">
             Belum Ada Berita Terbit
           </h1>
-          <p className="text-sm text-[#64748B] max-w-md mx-auto">
+          <p className="text-sm text-[#475569] max-w-md mx-auto">
             Redaksi belum menerbitkan artikel berita. Silakan kembali lagi nanti atau kelola konten melalui Dashboard Admin.
           </p>
         </section>
@@ -276,7 +263,7 @@ export function HomePage({
                     className="transition-transform duration-300 group-hover:scale-[1.02]"
                   />
                 </AppLink>
-                <div className="flex items-center gap-2 text-xs text-[#64748B] mb-1.5">
+                <div className="flex items-center gap-2 text-xs text-[#475569] mb-1.5">
                   <AppLink
                     href={`/kategori/${art.categorySlug}`}
                     className="font-semibold uppercase tracking-wider text-[#081B3A] hover:underline"
@@ -294,10 +281,10 @@ export function HomePage({
                     {art.title}
                   </AppLink>
                 </h3>
-                <p className="text-sm text-[#64748B] line-clamp-2 mb-3 flex-1">
+                <p className="text-sm text-[#475569] line-clamp-2 mb-3 flex-1">
                   {art.excerpt}
                 </p>
-                <div className="text-xs text-[#64748B] flex items-center gap-2">
+                <div className="text-xs text-[#475569] flex items-center gap-2">
                   <time className="font-mono-tabular">
                     {formatWibDate(art.publishedAt || art.createdAt, { short: true })}
                   </time>
@@ -329,7 +316,7 @@ export function HomePage({
             </div>
 
             {visibleLatest.length === 0 ? (
-              <p className="text-sm text-[#64748B] py-8">
+              <p className="text-sm text-[#475569] py-8">
                 Belum ada berita tambahan untuk ditampilkan.
               </p>
             ) : (
@@ -353,7 +340,7 @@ export function HomePage({
                     </AppLink>
 
                     <div className="sm:col-span-8">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-1.5">
                         <AppLink
                           href={`/kategori/${art.categorySlug}`}
                           className="font-semibold uppercase tracking-wider text-[#081B3A] hover:underline"
@@ -373,11 +360,11 @@ export function HomePage({
                         </AppLink>
                       </h3>
 
-                      <p className="text-sm text-[#64748B] line-clamp-2 mb-3">
+                      <p className="text-sm text-[#475569] line-clamp-2 mb-3">
                         {art.excerpt}
                       </p>
 
-                      <div className="flex items-center gap-2 text-xs text-[#64748B]">
+                      <div className="flex items-center gap-2 text-xs text-[#475569]">
                         <span>{art.authorName}</span>
                         <span aria-hidden="true">·</span>
                         <time className="font-mono-tabular">
@@ -417,7 +404,7 @@ export function HomePage({
                     const views = viewTotals.get(art.id) ?? 0;
                     return (
                       <li key={art.id} className="flex items-start gap-3">
-                        <span className="font-mono-tabular text-lg font-bold text-[#C8A45D] leading-none pt-0.5 w-6 shrink-0">
+                        <span className="font-mono-tabular text-lg font-bold text-[#7A5612] leading-none pt-0.5 w-6 shrink-0">
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         <div className="min-w-0">
@@ -427,7 +414,7 @@ export function HomePage({
                           >
                             {art.title}
                           </AppLink>
-                          <div className="mt-1 text-xs text-[#64748B] flex items-center gap-2">
+                          <div className="mt-1 text-xs text-[#475569] flex items-center gap-2">
                             <span>{art.categoryName}</span>
                             {hasRealViews && views > 0 && (
                               <>
@@ -456,7 +443,7 @@ export function HomePage({
                       className="py-2.5 flex items-center justify-between text-sm font-medium text-[#172033] hover:text-[#B52335] transition-colors"
                     >
                       <span>{cat.name}</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+                      <ArrowRight className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
                     </AppLink>
                   </li>
                 ))}
@@ -519,7 +506,7 @@ export function HomePage({
                           {act.title}
                         </AppLink>
                       </h3>
-                      <div className="space-y-1 text-xs text-[#64748B] mb-3">
+                      <div className="space-y-1 text-xs text-[#475569] mb-3">
                         <p className="flex items-center gap-1.5">
                           <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>{act.region}</span>
@@ -536,7 +523,7 @@ export function HomePage({
                           {act.beneficiaryCount.toLocaleString('id-ID')} penerima terverifikasi
                         </span>
                       ) : (
-                        <span className="text-[#64748B]">Laporan kegiatan lapangan</span>
+                        <span className="text-[#475569]">Laporan kegiatan lapangan</span>
                       )}
                       <AppLink
                         href={`/sosial/${act.slug}`}

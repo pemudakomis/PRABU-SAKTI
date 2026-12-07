@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
@@ -70,6 +71,27 @@ app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(buildRobotsTxt(origin));
 });
 
+app.get('/llms.txt', (_req, res) => {
+  const filePath = path.resolve(process.cwd(), 'public', 'llms.txt');
+  if (fs.existsSync(filePath)) {
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.sendFile(filePath);
+    return;
+  }
+  res.status(404).type('text/plain').send('Not found');
+});
+
+app.get('/.well-known/ard.json', (_req, res) => {
+  const filePath = path.resolve(process.cwd(), 'public', '.well-known', 'ard.json');
+  if (fs.existsSync(filePath)) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.sendFile(filePath);
+    return;
+  }
+  res.status(404).json({ error: 'Not found' });
+});
+
 app.get('/sitemap.xml', async (req, res) => {
   const origin = getRequestOrigin(req, PORT);
   const xml = await generateSitemapXml(origin);
@@ -97,6 +119,13 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));

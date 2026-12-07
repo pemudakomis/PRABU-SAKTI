@@ -42,6 +42,8 @@ export function SafeImage({
         alt={alt}
         referrerPolicy="no-referrer"
         loading={priority ? 'eager' : 'lazy'}
+        fetchPriority={priority ? 'high' : undefined}
+        decoding="async"
         onError={() => setErrored(true)}
         className={`w-full h-full object-cover ${className}`}
       />

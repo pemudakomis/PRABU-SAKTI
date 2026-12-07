@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api
+Disallow: /pencarian
+
+Sitemap: https://prabusakti.vercel.app/sitemap.xml
+Sitemap: https://prabusakti.vercel.app/news-sitemap.xml

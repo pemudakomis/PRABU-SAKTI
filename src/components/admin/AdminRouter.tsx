@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { AuthProvider, useAuth } from '../../context/AuthContext';
 import { useRouter } from '../../lib/router';
 import { AdminArticleEditor, AdminArticleList } from './AdminArticlesModule';
 import { AdminDashboardOverview } from './AdminDashboardOverview';
@@ -36,7 +36,7 @@ function AccessDeniedBox() {
   );
 }
 
-export default function AdminRouter({
+function AdminRouterInner({
   onDatabaseMutated,
 }: {
   onDatabaseMutated: () => void;
@@ -203,5 +203,17 @@ export default function AdminRouter({
     <AdminLayout pageTitle="Ringkasan Redaksi">
       <AdminDashboardOverview onDatabaseMutated={onDatabaseMutated} />
     </AdminLayout>
+  );
+}
+
+export default function AdminRouter({
+  onDatabaseMutated,
+}: {
+  onDatabaseMutated: () => void;
+}) {
+  return (
+    <AuthProvider>
+      <AdminRouterInner onDatabaseMutated={onDatabaseMutated} />
+    </AuthProvider>
   );
 }

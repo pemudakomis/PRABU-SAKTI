@@ -1413,7 +1413,7 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
           checked={form.breakingBannerEnabled}
           onChange={(e) => setForm({ ...form, breakingBannerEnabled: e.target.checked })}
         />
-        <span>Aktifkan strip Breaking News jika ada artikel aktif</span>
+        <span>Aktifkan news ticker otomatis berita terbaru &amp; Breaking News</span>
       </label>
       <button type="submit" className="px-5 py-2.5 bg-[#081B3A] text-white font-semibold rounded">
         Simpan Pengaturan

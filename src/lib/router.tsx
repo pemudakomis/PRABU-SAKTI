@@ -69,6 +69,7 @@ export function AppLink({
   onClick,
   ariaLabel,
   ariaCurrent,
+  tabIndex,
 }: {
   href: string;
   children: React.ReactNode;
@@ -76,6 +77,7 @@ export function AppLink({
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
   ariaLabel?: string;
   ariaCurrent?: 'page' | undefined;
+  tabIndex?: number;
 }) {
   const { navigate } = useRouter();
   return (
@@ -84,6 +86,7 @@ export function AppLink({
       className={className}
       aria-label={ariaLabel}
       aria-current={ariaCurrent}
+      tabIndex={tabIndex}
       onClick={(e) => {
         if (onClick) onClick(e);
         if (

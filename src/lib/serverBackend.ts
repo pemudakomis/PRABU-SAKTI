@@ -1,10 +1,79 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { isArticleDueForPublish, validateImageMagicBytes } from './editorial';
-import { contactMessageSchema } from './validation';
 
-export { isArticleDueForPublish };
+export function isArticleDueForPublish(
+  article: { status?: string; scheduledAt?: string | null; deletedAt?: string | null },
+  nowMs: number = Date.now()
+): boolean {
+  if (article.status !== 'SCHEDULED' || article.deletedAt || !article.scheduledAt) return false;
+  const scheduledMs = Date.parse(article.scheduledAt);
+  return Number.isFinite(scheduledMs) && scheduledMs <= nowMs;
+}
+
+function validateImageMagicBytesLocal(
+  bytes: Uint8Array,
+  declaredMime: string
+): { valid: boolean; reason?: string } {
+  if (!bytes || bytes.length < 12) {
+    return { valid: false, reason: 'File terlalu kecil atau rusak.' };
+  }
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isPng =
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  const isWebp =
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  const isAvif =
+    bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70 &&
+    ((bytes[8] === 0x61 && bytes[9] === 0x76 && bytes[10] === 0x69 && bytes[11] === 0x66) ||
+      (bytes[8] === 0x61 && bytes[9] === 0x76 && bytes[10] === 0x69 && bytes[11] === 0x73));
+  const isPdf =
+    bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+
+  switch (declaredMime) {
+    case 'image/jpeg':
+      return isJpeg ? { valid: true } : { valid: false, reason: 'Signature byte tidak cocok dengan format JPEG.' };
+    case 'image/png':
+      return isPng ? { valid: true } : { valid: false, reason: 'Signature byte tidak cocok dengan format PNG.' };
+    case 'image/webp':
+      return isWebp ? { valid: true } : { valid: false, reason: 'Signature byte tidak cocok dengan format WebP.' };
+    case 'image/avif':
+      return isAvif ? { valid: true } : { valid: false, reason: 'Signature byte tidak cocok dengan format AVIF.' };
+    case 'application/pdf':
+      return isPdf ? { valid: true } : { valid: false, reason: 'Signature byte tidak cocok dengan dokumen PDF.' };
+    default:
+      return { valid: false, reason: 'Tipe file tidak diizinkan.' };
+  }
+}
+
+function validateContactPayload(body: Record<string, unknown>):
+  | { ok: true; data: { name: string; email: string; subject: string; message: string } }
+  | { ok: false; error: string } {
+  const honeypot = typeof body.honeypot === 'string' ? body.honeypot : '';
+  if (honeypot.length > 0) {
+    return { ok: false, error: 'Permintaan ditolak.' };
+  }
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim() : '';
+  const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+  const message = typeof body.message === 'string' ? body.message.trim() : '';
+
+  if (name.length < 2 || name.length > 120) {
+    return { ok: false, error: 'Nama minimal 2 dan maksimal 120 karakter.' };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) {
+    return { ok: false, error: 'Alamat email tidak valid.' };
+  }
+  if (subject.length < 3 || subject.length > 200) {
+    return { ok: false, error: 'Subjek minimal 3 dan maksimal 200 karakter.' };
+  }
+  if (message.length < 10 || message.length > 3000) {
+    return { ok: false, error: 'Pesan minimal 10 dan maksimal 3000 karakter.' };
+  }
+  return { ok: true, data: { name, email, subject, message } };
+}
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -269,7 +338,7 @@ export function validateMediaPayload(
 
   try {
     const bytes = Uint8Array.from(Buffer.from(headerBase64, 'base64'));
-    const check = validateImageMagicBytes(bytes, mimeType);
+    const check = validateImageMagicBytesLocal(bytes, mimeType);
     if (!check.valid) {
       return {
         status: 400,
@@ -297,13 +366,13 @@ export async function processContactSubmission(
     };
   }
 
-  const parsed = contactMessageSchema.safeParse(body);
-  if (!parsed.success) {
+  const parsed = validateContactPayload(body);
+  if (!parsed.ok) {
     return {
       status: 400,
       body: {
         ok: false,
-        error: parsed.error.issues[0]?.message || 'Data formulir kontak tidak valid.',
+        error: parsed.error,
       },
     };
   }
@@ -594,14 +663,55 @@ async function fetchPublicFirestoreCollection(
   collectionName: string
 ): Promise<Array<Record<string, FirestoreFieldVal>>> {
   const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
-  try {
-    const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents/${collectionName}?pageSize=100`;
-    const response = await fetch(url);
-    if (!response.ok) return [];
-    const data = (await response.json()) as {
-      documents?: Array<{ fields?: Record<string, FirestoreFieldVal> }>;
+  const structuredQuery: Record<string, unknown> = {
+    from: [{ collectionId: collectionName }],
+    limit: 200,
+  };
+  if (collectionName === 'articles') {
+    structuredQuery.where = {
+      fieldFilter: {
+        field: { fieldPath: 'status' },
+        op: 'EQUAL',
+        value: { stringValue: 'PUBLISHED' },
+      },
     };
-    return (data.documents ?? []).map((d) => d.fields ?? {});
+  } else if (collectionName === 'socialActivities') {
+    structuredQuery.where = {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          {
+            fieldFilter: {
+              field: { fieldPath: 'status' },
+              op: 'EQUAL',
+              value: { stringValue: 'PUBLISHED' },
+            },
+          },
+          {
+            fieldFilter: {
+              field: { fieldPath: 'publicationConsentConfirmed' },
+              op: 'EQUAL',
+              value: { booleanValue: true },
+            },
+          },
+        ],
+      },
+    };
+  }
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ structuredQuery }),
+    });
+    if (!response.ok) return [];
+    const rows = (await response.json()) as Array<{
+      document?: { fields?: Record<string, FirestoreFieldVal> };
+    }>;
+    return rows
+      .map((r) => r.document?.fields)
+      .filter((f): f is Record<string, FirestoreFieldVal> => Boolean(f));
   } catch {
     return [];
   }

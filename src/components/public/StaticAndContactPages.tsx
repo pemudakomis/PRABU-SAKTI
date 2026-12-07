@@ -3,8 +3,7 @@ import { CheckCircle2, Send } from 'lucide-react';
 import { sanitizeArticleHtml } from '../../lib/editorial';
 import { AppLink } from '../../lib/router';
 import { useDocumentSeo } from '../../lib/seo';
-import { contactMessageSchema } from '../../lib/validation';
-import { fetchContentPage, submitContactMessage } from '../../services/firestoreService';
+import { fetchPublicContentPage } from '../../services/publicApi';
 import { BrandLogo } from '../shared/BrandLogo';
 import type { ContentPage, SiteSetting, StaffMember } from '../../types/editorial';
 
@@ -23,7 +22,7 @@ export function StaticContentPage({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchContentPage(slug)
+    fetchPublicContentPage(slug)
       .then((res) => {
         if (!active) return;
         setPage(res);
@@ -74,7 +73,7 @@ export function StaticContentPage({
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10">
-      <nav aria-label="Breadcrumb" className="text-xs text-[#64748B] mb-5 flex items-center gap-2">
+      <nav aria-label="Breadcrumb" className="text-xs text-[#475569] mb-5 flex items-center gap-2">
         <AppLink href="/" className="hover:text-[#081B3A]">
           Beranda
         </AppLink>
@@ -87,7 +86,7 @@ export function StaticContentPage({
           <h1 className="font-editorial text-3xl sm:text-4xl font-bold text-[#081B3A] mb-2">
             {page.title}
           </h1>
-          {page.subtitle && <p className="text-base text-[#64748B]">{page.subtitle}</p>}
+          {page.subtitle && <p className="text-base text-[#475569]">{page.subtitle}</p>}
         </div>
         {slug === 'tentang-kami' && <BrandLogo variant="full" className="shrink-0" />}
       </header>
@@ -104,7 +103,7 @@ export function StaticContentPage({
           </h2>
           <div className="border border-slate-200 rounded-md overflow-hidden">
             <table className="w-full text-left text-sm">
-              <thead className="bg-[#F4F5F7] border-b border-slate-200 text-xs uppercase tracking-wider text-[#64748B]">
+              <thead className="bg-[#F4F5F7] border-b border-slate-200 text-xs uppercase tracking-wider text-[#475569]">
                 <tr>
                   <th className="px-4 py-3">Nama</th>
                   <th className="px-4 py-3">Jabatan</th>
@@ -115,8 +114,8 @@ export function StaticContentPage({
                 {staffMembers.map((member) => (
                   <tr key={member.id}>
                     <td className="px-4 py-3 font-medium text-[#172033]">{member.name}</td>
-                    <td className="px-4 py-3 text-[#64748B]">{member.roleTitle}</td>
-                    <td className="px-4 py-3 text-[#64748B]">{member.division}</td>
+                    <td className="px-4 py-3 text-[#475569]">{member.roleTitle}</td>
+                    <td className="px-4 py-3 text-[#475569]">{member.division}</td>
                   </tr>
                 ))}
               </tbody>
@@ -148,6 +147,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
     e.preventDefault();
     setErrorMsg('');
 
+    const { contactMessageSchema } = await import('../../lib/validation');
     const parsed = contactMessageSchema.safeParse({
       name,
       email,
@@ -176,6 +176,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
         throw new Error('Layanan validasi kontak mengembalikan respons tidak terduga.');
       }
 
+      const { submitContactMessage } = await import('../../services/firestoreService');
       await submitContactMessage({ name, email, subject, message });
       setSent(true);
       setName('');
@@ -194,7 +195,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
       <h1 className="font-editorial text-3xl sm:text-4xl font-bold text-[#081B3A] mb-2">
         Kontak Redaksi &amp; Pengaduan
       </h1>
-      <p className="text-sm text-[#64748B] mb-8 max-w-2xl">
+      <p className="text-sm text-[#475569] mb-8 max-w-2xl">
         Gunakan formulir berikut untuk pengajuan hak jawab, koreksi pemberitaan, atau koordinasi program PRABU SAKTI PEDULI. Alamat email internal pengelola tidak diekspos ke publik.
       </p>
 
@@ -206,7 +207,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
               <h2 className="font-editorial text-xl font-bold text-[#081B3A] mb-2">
                 Pesan Terkirim
               </h2>
-              <p className="text-sm text-[#64748B] mb-5">
+              <p className="text-sm text-[#475569] mb-5">
                 Terima kasih. Pesan Anda telah tercatat dan akan ditinjau oleh tim pengelola.
               </p>
               <button
@@ -315,19 +316,19 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
             Informasi Pengelola
           </h2>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
               Penerbit / Organisasi
             </p>
             <p className="text-[#172033] mt-0.5">{siteSettings.organizationName}</p>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
               Alamat Kantor
             </p>
             <p className="text-[#172033] mt-0.5">{siteSettings.contactAddress}</p>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
               Telepon Resmi
             </p>
             <p className="text-[#172033] mt-0.5 font-mono-tabular">{siteSettings.contactPhone}</p>

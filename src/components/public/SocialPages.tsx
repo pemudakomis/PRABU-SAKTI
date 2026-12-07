@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Calendar, FileText, HeartHandshake, MapPin, ShieldCheck } from 'lucide-react';
-import { formatWibDate, sanitizeArticleHtml } from '../../lib/editorial';
+import { formatWibDate } from '../../lib/editorialLite';
+import { sanitizeArticleHtml } from '../../lib/editorial';
 import { AppLink } from '../../lib/router';
 import { useDocumentSeo } from '../../lib/seo';
-import { fetchSocialActivityBySlug } from '../../services/firestoreService';
+import { fetchPublicSocialActivityBySlug } from '../../services/publicApi';
 import { SafeImage } from '../shared/SafeImage';
 import type { SiteSetting, SocialActivity, SocialProgram } from '../../types/editorial';
 
@@ -49,7 +50,7 @@ export function SocialListPage({
         <h1 className="font-editorial text-3xl sm:text-4xl font-bold text-[#081B3A] mb-3">
           PRABU SAKTI PEDULI
         </h1>
-        <p className="text-base text-[#64748B] max-w-3xl leading-relaxed">
+        <p className="text-base text-[#475569] max-w-3xl leading-relaxed">
           Laporan penyaluran bantuan, kegiatan kemanusiaan, dan dokumentasi lapangan. Seluruh publikasi telah melalui konfirmasi persetujuan dan menjaga privasi wilayah serta penerima manfaat.
         </p>
       </header>
@@ -137,7 +138,7 @@ export function SocialListPage({
 
       {/* Activities Grid */}
       {filtered.length === 0 ? (
-        <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-10 text-center text-sm text-[#64748B]">
+        <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-10 text-center text-sm text-[#475569]">
           Belum ada laporan kegiatan sosial yang sesuai dengan filter tersebut.
         </div>
       ) : (
@@ -165,7 +166,7 @@ export function SocialListPage({
                       {act.title}
                     </AppLink>
                   </h2>
-                  <div className="space-y-1.5 text-xs text-[#64748B] mb-4">
+                  <div className="space-y-1.5 text-xs text-[#475569] mb-4">
                     <p className="flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>{act.region}</span>
@@ -182,7 +183,7 @@ export function SocialListPage({
                       {act.beneficiaryCount.toLocaleString('id-ID')} penerima terverifikasi
                     </span>
                   ) : (
-                    <span className="text-[#64748B]">Arsip Lapangan</span>
+                    <span className="text-[#475569]">Arsip Lapangan</span>
                   )}
                   <AppLink
                     href={`/sosial/${act.slug}`}
@@ -215,7 +216,7 @@ export function SocialDetailPage({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchSocialActivityBySlug(slug)
+    fetchPublicSocialActivityBySlug(slug)
       .then((res) => {
         if (!active) return;
         setActivity(res);
@@ -258,7 +259,7 @@ export function SocialDetailPage({
         <h1 className="font-editorial text-3xl font-bold text-[#081B3A] mb-3">
           Laporan Kegiatan Tidak Ditemukan
         </h1>
-        <p className="text-sm text-[#64748B] mb-6">
+        <p className="text-sm text-[#475569] mb-6">
           Laporan ini tidak tersedia atau belum memiliki persetujuan publikasi.
         </p>
         <AppLink
@@ -273,7 +274,7 @@ export function SocialDetailPage({
 
   return (
     <article className="max-w-4xl mx-auto px-4 sm:px-6 py-10">
-      <nav aria-label="Breadcrumb" className="text-xs text-[#64748B] mb-5 flex items-center gap-2">
+      <nav aria-label="Breadcrumb" className="text-xs text-[#475569] mb-5 flex items-center gap-2">
         <AppLink href="/" className="hover:text-[#081B3A]">
           Beranda
         </AppLink>
@@ -295,15 +296,15 @@ export function SocialDetailPage({
 
         <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-[#F4F5F7] border border-slate-200 rounded-md p-4 text-xs">
           <div>
-            <dt className="text-[#64748B] mb-0.5">Jenis Bantuan</dt>
+            <dt className="text-[#475569] mb-0.5">Jenis Bantuan</dt>
             <dd className="font-semibold text-[#081B3A]">{activity.assistanceType}</dd>
           </div>
           <div>
-            <dt className="text-[#64748B] mb-0.5">Wilayah Pelaksanaan</dt>
+            <dt className="text-[#475569] mb-0.5">Wilayah Pelaksanaan</dt>
             <dd className="font-semibold text-[#081B3A]">{activity.region}</dd>
           </div>
           <div>
-            <dt className="text-[#64748B] mb-0.5">Tanggal Kegiatan</dt>
+            <dt className="text-[#475569] mb-0.5">Tanggal Kegiatan</dt>
             <dd className="font-mono-tabular font-semibold text-[#081B3A]">
               {formatWibDate(activity.activityDate)}
             </dd>

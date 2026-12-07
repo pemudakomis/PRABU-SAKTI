@@ -12,7 +12,7 @@ import type {
 
 const BASE_ISO = '2026-12-05T02:00:00.000Z';
 
-export const OFFICIAL_LOGO_PATH = '/assets/aistudio/image_1ff14393.png';
+export const OFFICIAL_LOGO_PATH = '/assets/prabu-logo-192.png';
 
 export const DEFAULT_SITE_SETTING: SiteSetting = {
   id: 'global',

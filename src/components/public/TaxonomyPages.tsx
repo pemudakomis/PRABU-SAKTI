@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
-import { formatWibDate, getContentOriginLabel } from '../../lib/editorial';
+import { formatWibDate, getContentOriginLabel } from '../../lib/editorialLite';
 import { AppLink, useRouter } from '../../lib/router';
 import { getSiteOrigin, useDocumentSeo } from '../../lib/seo';
 import { SafeImage } from '../shared/SafeImage';
@@ -98,7 +98,7 @@ export function TaxonomyArchivePage({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <nav aria-label="Breadcrumb" className="text-xs text-[#64748B] mb-5 flex items-center gap-2">
+      <nav aria-label="Breadcrumb" className="text-xs text-[#475569] mb-5 flex items-center gap-2">
         <AppLink href="/" className="hover:text-[#081B3A]">
           Beranda
         </AppLink>
@@ -116,12 +116,12 @@ export function TaxonomyArchivePage({
         {mode === 'author' && author?.roleTitle && (
           <p className="text-sm font-semibold text-[#081B3A] mb-2">{author.roleTitle}</p>
         )}
-        <p className="text-sm text-[#64748B] max-w-2xl">{description}</p>
+        <p className="text-sm text-[#475569] max-w-2xl">{description}</p>
       </header>
 
       {paged.length === 0 ? (
         <div className="py-12 text-center bg-[#F4F5F7] border border-slate-200 rounded-md">
-          <p className="text-sm text-[#64748B]">
+          <p className="text-sm text-[#475569]">
             Belum ada berita terbit pada arsip ini.
           </p>
         </div>
@@ -138,7 +138,7 @@ export function TaxonomyArchivePage({
                   containerClassName="rounded border border-slate-200"
                 />
               </AppLink>
-              <div className="text-xs text-[#64748B] mb-1 flex items-center gap-2">
+              <div className="text-xs text-[#475569] mb-1 flex items-center gap-2">
                 <span className="font-semibold text-[#081B3A]">{art.categoryName}</span>
                 <span aria-hidden="true">·</span>
                 <span>{getContentOriginLabel(art.contentOrigin)}</span>
@@ -148,8 +148,8 @@ export function TaxonomyArchivePage({
                   {art.title}
                 </AppLink>
               </h2>
-              <p className="text-xs text-[#64748B] line-clamp-2 mb-3 flex-1">{art.excerpt}</p>
-              <time className="font-mono-tabular text-xs text-[#64748B]">
+              <p className="text-xs text-[#475569] line-clamp-2 mb-3 flex-1">{art.excerpt}</p>
+              <time className="font-mono-tabular text-xs text-[#475569]">
                 {formatWibDate(art.publishedAt || art.createdAt, { short: true })}
               </time>
             </article>
@@ -241,7 +241,7 @@ export function SearchPage({
       </form>
 
       {!normalizedTerm ? (
-        <p className="text-sm text-[#64748B]">
+        <p className="text-sm text-[#475569]">
           Masukkan kata kunci untuk mencari artikel yang telah diterbitkan.
         </p>
       ) : results.length === 0 ? (
@@ -249,13 +249,13 @@ export function SearchPage({
           <p className="text-sm font-medium text-[#172033] mb-1">
             Tidak ada artikel yang cocok dengan &ldquo;{initialQuery}&rdquo;.
           </p>
-          <p className="text-xs text-[#64748B]">
+          <p className="text-xs text-[#475569]">
             Coba gunakan kata kunci yang lebih umum atau telusuri rubrik kategori di menu utama.
           </p>
         </div>
       ) : (
         <div className="divide-y divide-slate-200">
-          <p className="text-xs text-[#64748B] pb-4 font-mono-tabular">
+          <p className="text-xs text-[#475569] pb-4 font-mono-tabular">
             Menampilkan {results.length} hasil untuk &ldquo;{initialQuery}&rdquo;
           </p>
           {results.map((art) => (
@@ -278,8 +278,8 @@ export function SearchPage({
                     {art.title}
                   </AppLink>
                 </h2>
-                <p className="text-sm text-[#64748B] line-clamp-2 mb-2">{art.excerpt}</p>
-                <time className="font-mono-tabular text-xs text-[#64748B]">
+                <p className="text-sm text-[#475569] line-clamp-2 mb-2">{art.excerpt}</p>
+                <time className="font-mono-tabular text-xs text-[#475569]">
                   {formatWibDate(art.publishedAt || art.createdAt, { includeTime: true })}
                 </time>
               </div>
