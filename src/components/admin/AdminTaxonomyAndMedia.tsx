@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, FileText, Trash2, Upload } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { normalizeSlug, validateImageMagicBytes } from '../../lib/editorial';
+import {
+  computeScaledImageDimensions,
+  estimateDataUrlBytes,
+  normalizeSlug,
+  validateImageMagicBytes,
+} from '../../lib/editorial';
 import { categoryFormSchema, tagFormSchema } from '../../lib/validation';
 import {
   deleteCategoryWithReassignment,
@@ -430,6 +435,74 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
   );
 }
 
+async function compressImageToCompactDataUrl(
+  img: HTMLImageElement,
+  file: File,
+  maxDataUrlChars: number = 185000
+): Promise<{
+  dataUrl: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif';
+  width: number;
+  height: number;
+  sizeBytes: number;
+}> {
+  const originalDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Gagal membaca berkas.'));
+    reader.readAsDataURL(file);
+  });
+
+  if (originalDataUrl.length <= maxDataUrlChars) {
+    return {
+      dataUrl: originalDataUrl,
+      mimeType: file.type as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif',
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      sizeBytes: file.size,
+    };
+  }
+
+  const maxEdges = [1200, 960, 760, 600, 440, 320];
+  const qualities = [0.82, 0.7, 0.58, 0.45];
+  const formats: Array<'image/webp' | 'image/jpeg'> = ['image/webp', 'image/jpeg'];
+
+  for (const maxEdge of maxEdges) {
+    const dims = computeScaledImageDimensions(img.naturalWidth, img.naturalHeight, maxEdge);
+    const canvas = document.createElement('canvas');
+    canvas.width = dims.width;
+    canvas.height = dims.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, dims.width, dims.height);
+    ctx.drawImage(img, 0, 0, dims.width, dims.height);
+
+    for (const mime of formats) {
+      for (const quality of qualities) {
+        const candidate = canvas.toDataURL(mime, quality);
+        if (
+          candidate.startsWith(`data:${mime};base64,`) &&
+          candidate.length <= maxDataUrlChars
+        ) {
+          return {
+            dataUrl: candidate,
+            mimeType: mime,
+            width: dims.width,
+            height: dims.height,
+            sizeBytes: estimateDataUrlBytes(candidate),
+          };
+        }
+      }
+    }
+  }
+
+  throw new Error(
+    'Gambar tidak dapat dikompresi di bawah batas penyimpanan langsung. Gunakan resolusi lebih kecil atau konfigurasi Cloudinary.'
+  );
+}
+
 export function AdminMediaLibraryPage() {
   const { user, role, can } = useAuth();
   const [media, setMedia] = useState<MediaItem[]>([]);
@@ -438,6 +511,7 @@ export function AdminMediaLibraryPage() {
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   const load = async () => {
     const items = await fetchMediaLibrary();
@@ -451,6 +525,7 @@ export function AdminMediaLibraryPage() {
   const processFile = async (file: File) => {
     if (!user || !role) return;
     setErrorMsg('');
+    setSuccessMsg('');
 
     const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'application/pdf'];
     if (!allowed.includes(file.type)) {
@@ -473,25 +548,27 @@ export function AdminMediaLibraryPage() {
       }
 
       // Verify complete image decodability before upload (skip for PDF)
-      let decodedDims = { width: 0, height: 0 };
+      let decoded: { img: HTMLImageElement; width: number; height: number } | null = null;
       if (!isPdf) {
         const objectUrl = URL.createObjectURL(file);
-        decodedDims = await new Promise<{ width: number; height: number }>((resolve, reject) => {
-          const img = new Image();
-          img.onload = () => {
-            URL.revokeObjectURL(objectUrl);
-            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-              resolve({ width: img.naturalWidth, height: img.naturalHeight });
-            } else {
-              reject(new Error('Dimensi gambar tidak valid.'));
-            }
-          };
-          img.onerror = () => {
-            URL.revokeObjectURL(objectUrl);
-            reject(new Error('Berkas bukan gambar utuh yang dapat didekode oleh browser.'));
-          };
-          img.src = objectUrl;
-        });
+        decoded = await new Promise<{ img: HTMLImageElement; width: number; height: number }>(
+          (resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+              URL.revokeObjectURL(objectUrl);
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                resolve({ img, width: img.naturalWidth, height: img.naturalHeight });
+              } else {
+                reject(new Error('Dimensi gambar tidak valid.'));
+              }
+            };
+            img.onerror = () => {
+              URL.revokeObjectURL(objectUrl);
+              reject(new Error('Berkas bukan gambar utuh yang dapat didekode oleh browser.'));
+            };
+            img.src = objectUrl;
+          }
+        );
       }
 
       // Server-side authenticated magic bytes + MIME consistency check
@@ -523,8 +600,10 @@ export function AdminMediaLibraryPage() {
       const uploadPreset = String(import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET ?? '').trim();
 
       let finalUrl = '';
-      let width = decodedDims.width;
-      let height = decodedDims.height;
+      let finalMime: MediaItem['mimeType'] = file.type as MediaItem['mimeType'];
+      let finalSizeBytes = file.size;
+      let width = decoded?.width ?? 0;
+      let height = decoded?.height ?? 0;
 
       if (cloudName && uploadPreset) {
         const formData = new FormData();
@@ -550,41 +629,34 @@ export function AdminMediaLibraryPage() {
           );
         }
         finalUrl = cloudJson.secure_url;
-        width = Number(cloudJson.width ?? decodedDims.width);
-        height = Number(cloudJson.height ?? decodedDims.height);
+        width = Number(cloudJson.width ?? width);
+        height = Number(cloudJson.height ?? height);
       } else {
         if (isPdf) {
           throw new Error(
             'Unggahan dokumen PDF memerlukan konfigurasi Cloudinary (VITE_CLOUDINARY_CLOUD_NAME dan VITE_CLOUDINARY_UPLOAD_PRESET).'
           );
         }
-        // Fallback: compact data URL for Firestore-backed preview when Cloudinary is not configured
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(new Error('Gagal membaca berkas.'));
-          reader.readAsDataURL(file);
-        });
-
-        if (dataUrl.length > 195000) {
-          throw new Error(
-            'Berkas gambar terlalu besar untuk penyimpanan langsung tanpa Cloudinary (>190KB setelah encoding). Kompres gambar terlebih dahulu atau konfigurasi Cloudinary.'
-          );
+        if (!decoded) {
+          throw new Error('Gagal mendekode gambar.');
         }
-
-        const dims = await new Promise<{ width: number; height: number }>((resolve) => {
-          const img = new Image();
-          img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-          img.onerror = () => resolve({ width: 0, height: 0 });
-          img.src = dataUrl;
-        });
-
-        finalUrl = dataUrl;
-        width = dims.width;
-        height = dims.height;
+        // Automatic client-side WebP/JPEG compression so images up to 8 MB store safely without Cloudinary
+        const compact = await compressImageToCompactDataUrl(decoded.img, file);
+        finalUrl = compact.dataUrl;
+        finalMime = compact.mimeType;
+        finalSizeBytes = compact.sizeBytes;
+        width = compact.width;
+        height = compact.height;
       }
 
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+      const extMap: Record<string, string> = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+        'image/avif': 'avif',
+        'application/pdf': 'pdf',
+      };
+      const ext = extMap[finalMime] || file.name.split('.').pop()?.toLowerCase() || 'jpg';
       const generatedName = `media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
 
       await saveMediaItem(
@@ -592,8 +664,8 @@ export function AdminMediaLibraryPage() {
           id: `med-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           filename: generatedName,
           url: finalUrl,
-          mimeType: file.type as MediaItem['mimeType'],
-          sizeBytes: file.size,
+          mimeType: finalMime,
+          sizeBytes: finalSizeBytes,
           width,
           height,
           altText: altText.trim() || file.name.replace(/\.[^/.]+$/, ''),
@@ -605,6 +677,11 @@ export function AdminMediaLibraryPage() {
 
       setAltText('');
       setCaption('');
+      setSuccessMsg(
+        isPdf
+          ? `Dokumen PDF "${generatedName}" (${Math.max(1, Math.round(finalSizeBytes / 1024))} KB) berhasil disimpan.`
+          : `Gambar "${generatedName}" (${Math.max(1, Math.round(finalSizeBytes / 1024))} KB, ${width}×${height}) berhasil disimpan.`
+      );
       await load();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunggah media.');
@@ -627,13 +704,18 @@ export function AdminMediaLibraryPage() {
           <div className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-start gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
             <span>
-              Cloudinary belum dikonfigurasi (<code>VITE_CLOUDINARY_CLOUD_NAME</code> / <code>VITE_CLOUDINARY_UPLOAD_PRESET</code>). Unggahan gambar memakai mode fallback data URL (maks ~190 KB) yang tidak dapat dipasang langsung sebagai URL gambar utama artikel (batas 600 karakter) dan unggahan PDF dinonaktifkan.
+              Mode penyimpanan langsung aktif (Cloudinary opsional): unggahan gambar hingga 8 MB otomatis dikompresi ke WebP/JPEG ringkas agar dapat langsung dipasang di artikel, sedangkan unggahan dokumen PDF memerlukan konfigurasi Cloudinary (<code>VITE_CLOUDINARY_CLOUD_NAME</code> / <code>VITE_CLOUDINARY_UPLOAD_PRESET</code>).
             </span>
           </div>
         )}
         {errorMsg && (
           <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-[#B52335]">
             {errorMsg}
+          </div>
+        )}
+        {successMsg && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-800">
+            {successMsg}
           </div>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -663,7 +745,10 @@ export function AdminMediaLibraryPage() {
         >
           <Upload className="h-6 w-6 text-[#081B3A] mb-2" />
           <span className="text-xs font-semibold text-[#081B3A]">
-            {uploading ? 'Memverifikasi magic bytes & mengunggah...' : 'Klik atau seret berkas gambar ke sini'}
+            {uploading ? 'Mengoptimalkan & mengunggah gambar...' : 'Klik atau seret berkas gambar ke sini'}
+          </span>
+          <span className="text-[11px] text-[#64748B] mt-1">
+            Gambar besar otomatis dioptimalkan ke WebP/JPEG agar ringan dimuat.
           </span>
           <input
             type="file"
@@ -672,6 +757,7 @@ export function AdminMediaLibraryPage() {
             disabled={uploading}
             onChange={(e) => {
               const file = e.target.files?.[0];
+              e.target.value = '';
               if (file) void processFile(file);
             }}
           />

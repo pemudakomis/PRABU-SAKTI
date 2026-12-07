@@ -172,3 +172,31 @@ export function markArticleViewedToday(
     // Ignore storage errors (private mode / quota)
   }
 }
+
+export function computeScaledImageDimensions(
+  width: number,
+  height: number,
+  maxLongEdge: number
+): { width: number; height: number } {
+  const safeW = Math.max(1, Math.round(width));
+  const safeH = Math.max(1, Math.round(height));
+  const safeMax = Math.max(1, Math.round(maxLongEdge));
+  const longest = Math.max(safeW, safeH);
+  if (longest <= safeMax) {
+    return { width: safeW, height: safeH };
+  }
+  const scale = safeMax / longest;
+  return {
+    width: Math.max(1, Math.round(safeW * scale)),
+    height: Math.max(1, Math.round(safeH * scale)),
+  };
+}
+
+export function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return 0;
+  const b64 = dataUrl.slice(commaIdx + 1);
+  const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  return Math.max(1, Math.floor((b64.length * 3) / 4) - padding);
+}
+

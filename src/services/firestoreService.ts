@@ -678,83 +678,83 @@ export async function saveArticle(params: {
         updatedAt: serverTimestamp(),
       });
     } else {
-    await runTransaction(db, async (tx) => {
-      const prevSnap = await tx.get(articleRef);
-      const prevData = prevSnap.exists() ? prevSnap.data() : null;
+      await runTransaction(db, async (tx) => {
+        const prevSnap = await tx.get(articleRef);
+        const prevData = prevSnap.exists() ? prevSnap.data() : null;
 
-      // Auto 301 redirect when published article slug changes
-      if (
-        prevData &&
-        prevData.status === 'PUBLISHED' &&
-        prevData.slug &&
-        String(prevData.slug) !== cleanSlug
-      ) {
-        const oldSlug = String(prevData.slug);
-        if (!detectRedirectLoop(existingRedirects, oldSlug, cleanSlug)) {
-          const redirId = `red-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          tx.set(doc(db, 'redirects', redirId), {
-            id: redirId,
-            fromSlug: oldSlug,
-            toSlug: cleanSlug,
-            statusCode: 301,
-            active: true,
-            createdAt: serverTimestamp(),
-          });
+        // Auto 301 redirect when published article slug changes
+        if (
+          prevData &&
+          prevData.status === 'PUBLISHED' &&
+          prevData.slug &&
+          String(prevData.slug) !== cleanSlug
+        ) {
+          const oldSlug = String(prevData.slug);
+          if (!detectRedirectLoop(existingRedirects, oldSlug, cleanSlug)) {
+            const redirId = `red-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            tx.set(doc(db, 'redirects', redirId), {
+              id: redirId,
+              fromSlug: oldSlug,
+              toSlug: cleanSlug,
+              statusCode: 301,
+              active: true,
+              createdAt: serverTimestamp(),
+            });
+          }
         }
-      }
 
-      const publishedAtValue =
-        params.input.status === 'PUBLISHED'
-          ? prevData?.publishedAt || serverTimestamp()
-          : prevData?.publishedAt || null;
+        const publishedAtValue =
+          params.input.status === 'PUBLISHED'
+            ? prevData?.publishedAt || serverTimestamp()
+            : prevData?.publishedAt || null;
 
-      const payload = {
-        id,
-        title: params.input.title.trim(),
-        slug: cleanSlug,
-        subtitle: params.input.subtitle?.trim() || null,
-        excerpt: params.input.excerpt.trim(),
-        contentHtml: cleanHtml,
-        contentJson: params.input.contentJson || null,
-        categoryId: params.input.categoryId,
-        categorySlug: params.input.categorySlug,
-        categoryName: params.input.categoryName,
-        tagSlugs: params.input.tagSlugs.slice(0, 15),
-        tagNames: params.input.tagNames.slice(0, 15),
-        authorId: params.input.authorId,
-        authorUid: prevData ? String(prevData.authorUid) : params.input.authorUid,
-        authorName: params.input.authorName,
-        authorSlug: params.input.authorSlug,
-        featuredImageUrl: params.input.featuredImageUrl?.trim() || null,
-        featuredImageAlt: params.input.featuredImageAlt?.trim() || null,
-        featuredImageCaption: params.input.featuredImageCaption?.trim() || null,
-        sourceAttribution: params.input.sourceAttribution?.trim() || null,
-        seoTitle: params.input.seoTitle?.trim() || null,
-        seoDescription: params.input.seoDescription?.trim() || null,
-        focusKeyword: params.input.focusKeyword?.trim() || null,
-        canonicalUrl: params.input.canonicalUrl?.trim() || null,
-        ogImageUrl: params.input.ogImageUrl?.trim() || null,
-        contentOrigin: params.input.contentOrigin,
-        status: params.input.status,
-        isBreaking: params.input.isBreaking,
-        breakingUntil: params.input.breakingUntil
-          ? Timestamp.fromDate(new Date(params.input.breakingUntil))
-          : null,
-        isFeatured: params.input.isFeatured,
-        isHeadline: params.input.isHeadline,
-        isSample: false,
-        readingTimeMinutes,
-        publishedAt: publishedAtValue,
-        scheduledAt: params.input.scheduledAt
-          ? Timestamp.fromDate(new Date(params.input.scheduledAt))
-          : null,
-        deletedAt: null,
-        createdAt: prevData ? prevData.createdAt : serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
+        const payload = {
+          id,
+          title: params.input.title.trim(),
+          slug: cleanSlug,
+          subtitle: params.input.subtitle?.trim() || null,
+          excerpt: params.input.excerpt.trim(),
+          contentHtml: cleanHtml,
+          contentJson: params.input.contentJson || null,
+          categoryId: params.input.categoryId,
+          categorySlug: params.input.categorySlug,
+          categoryName: params.input.categoryName,
+          tagSlugs: params.input.tagSlugs.slice(0, 15),
+          tagNames: params.input.tagNames.slice(0, 15),
+          authorId: params.input.authorId,
+          authorUid: prevData ? String(prevData.authorUid) : params.input.authorUid,
+          authorName: params.input.authorName,
+          authorSlug: params.input.authorSlug,
+          featuredImageUrl: params.input.featuredImageUrl?.trim() || null,
+          featuredImageAlt: params.input.featuredImageAlt?.trim() || null,
+          featuredImageCaption: params.input.featuredImageCaption?.trim() || null,
+          sourceAttribution: params.input.sourceAttribution?.trim() || null,
+          seoTitle: params.input.seoTitle?.trim() || null,
+          seoDescription: params.input.seoDescription?.trim() || null,
+          focusKeyword: params.input.focusKeyword?.trim() || null,
+          canonicalUrl: params.input.canonicalUrl?.trim() || null,
+          ogImageUrl: params.input.ogImageUrl?.trim() || null,
+          contentOrigin: params.input.contentOrigin,
+          status: params.input.status,
+          isBreaking: params.input.isBreaking,
+          breakingUntil: params.input.breakingUntil
+            ? Timestamp.fromDate(new Date(params.input.breakingUntil))
+            : null,
+          isFeatured: params.input.isFeatured,
+          isHeadline: params.input.isHeadline,
+          isSample: false,
+          readingTimeMinutes,
+          publishedAt: publishedAtValue,
+          scheduledAt: params.input.scheduledAt
+            ? Timestamp.fromDate(new Date(params.input.scheduledAt))
+            : null,
+          deletedAt: null,
+          createdAt: prevData ? prevData.createdAt : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
 
-      tx.set(articleRef, payload);
-    });
+        tx.set(articleRef, payload);
+      });
     }
 
     const revId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -782,22 +782,6 @@ export async function saveArticle(params: {
 
     return id;
   } catch (error) {
-    console.error('saveArticle debug payload meta:', {
-      id,
-      slug: cleanSlug,
-      titleLen: params.input.title.trim().length,
-      excerptLen: params.input.excerpt.trim().length,
-      htmlLen: cleanHtml.length,
-      categoryId: params.input.categoryId,
-      categorySlug: params.input.categorySlug,
-      authorId: params.input.authorId,
-      authorUid: params.input.authorUid,
-      authorSlug: params.input.authorSlug,
-      featuredImageUrlLen: params.input.featuredImageUrl?.trim().length ?? 0,
-      status: params.input.status,
-      contentOrigin: params.input.contentOrigin,
-      readingTimeMinutes,
-    });
     handleFirestoreError(error, OperationType.WRITE, `articles/${id}`);
   }
 }

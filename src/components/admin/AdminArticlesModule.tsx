@@ -372,10 +372,6 @@ export function AdminArticleEditor({
       setErrorMsg('Alt text wajib diisi apabila gambar utama dicantumkan.');
       return;
     }
-    if (featuredImageUrl.trim().startsWith('data:') && featuredImageUrl.trim().length > 600) {
-      setErrorMsg('URL gambar mode fallback (data URL) melebihi batas 600 karakter Firestore. Gunakan URL https:// (atau aktifkan Cloudinary di Vercel).');
-      return;
-    }
 
     const parsed = articleFormSchema.safeParse({
       title,
@@ -407,6 +403,11 @@ export function AdminArticleEditor({
       return;
     }
 
+    if (sanitizeArticleHtml(parsed.data.contentHtml).trim().length < 20) {
+      setErrorMsg('Isi berita setelah sanitasi minimal 20 karakter. Mohon lengkapi isi artikel.');
+      return;
+    }
+
     const cat = categories.find((c) => c.id === categoryId) ?? categories[0];
     const authObj = authors.find((a) => a.id === authorId) ?? authors[0];
     if (!cat || !authObj) {
@@ -435,7 +436,12 @@ export function AdminArticleEditor({
           tagSlugs: selectedTagSlugs,
           tagNames,
           authorId: authObj.id,
-          authorUid: authObj.userUid && authObj.userUid !== 'system-seed' ? authObj.userUid : user.uid,
+          authorUid:
+            role === 'AUTHOR'
+              ? user.uid
+              : authObj.userUid && authObj.userUid !== 'system-seed'
+                ? authObj.userUid
+                : user.uid,
           authorName: authObj.name,
           authorSlug: authObj.slug,
           featuredImageUrl: parsed.data.featuredImageUrl,
@@ -843,10 +849,36 @@ export function AdminArticleEditor({
                 setFeaturedImageUrl(e.target.value);
                 setDirty(true);
               }}
-              placeholder="URL gambar (https://... atau /src/assets/...)"
+              placeholder="URL gambar (https://... atau pilih dari Media Library)"
               aria-label="URL gambar utama"
               className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
             />
+            {featuredImageUrl && (
+              <div className="flex items-center gap-3 p-2 bg-[#F4F5F7] border border-slate-200 rounded">
+                <img
+                  src={featuredImageUrl}
+                  alt={featuredImageAlt || 'Pratinjau gambar utama'}
+                  className="h-12 w-16 object-cover rounded border border-slate-200 shrink-0"
+                />
+                <div className="min-w-0 flex-1 text-[11px] text-[#64748B]">
+                  <p className="font-semibold text-[#081B3A] truncate">
+                    {featuredImageUrl.startsWith('data:')
+                      ? 'Gambar dari Media Library terpasang'
+                      : 'Gambar utama terpasang'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeaturedImageUrl('');
+                      setDirty(true);
+                    }}
+                    className="text-[#B52335] hover:underline"
+                  >
+                    Hapus gambar
+                  </button>
+                </div>
+              </div>
+            )}
             <input
               type="text"
               value={featuredImageAlt}

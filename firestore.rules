@@ -201,7 +201,7 @@ service cloud.firestore {
         isValidId(data.authorUid) &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
         isValidSlug(data.authorSlug) &&
-        optionalString(data, 'featuredImageUrl', 600) &&
+        optionalImageReference(data, 'featuredImageUrl') &&
         optionalString(data, 'featuredImageAlt', 250) &&
         optionalString(data, 'featuredImageCaption', 300) &&
         optionalString(data, 'sourceAttribution', 200) &&
@@ -209,7 +209,7 @@ service cloud.firestore {
         optionalString(data, 'seoDescription', 320) &&
         optionalString(data, 'focusKeyword', 100) &&
         optionalString(data, 'canonicalUrl', 500) &&
-        optionalString(data, 'ogImageUrl', 600) &&
+        optionalImageReference(data, 'ogImageUrl') &&
         data.contentOrigin in ['NEWSROOM', 'ORGANIZATION', 'PARTNER'] &&
         data.status in ['DRAFT', 'PENDING_REVIEW', 'SCHEDULED', 'PUBLISHED', 'ARCHIVED'] &&
         data.isBreaking is bool &&
@@ -246,6 +246,18 @@ service cloud.firestore {
       );
     }
 
+    function isValidImageReference(url) {
+      return url is string && (
+        (url.size() >= 1 && url.size() <= 600 && url.matches('^/[a-zA-Z0-9._\\-/]+$')) ||
+        (url.size() >= 10 && url.size() <= 1000 && url.matches('^https://[^\\s]+$')) ||
+        (url.size() >= 30 && url.size() <= 200000 && url.matches('^data:image/(jpeg|png|webp|avif);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
+    function optionalImageReference(data, key) {
+      return !(key in data) || data[key] == null || isValidImageReference(data[key]);
+    }
+
     function isValidMediaItem(data) {
       return data.keys().hasAll(['id', 'filename', 'url', 'mimeType', 'sizeBytes', 'altText', 'uploadedByUid', 'createdAt']) &&
         data.keys().hasOnly(['id', 'filename', 'url', 'mimeType', 'sizeBytes', 'width', 'height', 'altText', 'caption', 'uploadedByUid', 'deletedAt', 'createdAt']) &&
@@ -270,7 +282,7 @@ service cloud.firestore {
         data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
         isValidSlug(data.slug) &&
         data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
-        optionalString(data, 'coverImageUrl', 600) &&
+        optionalImageReference(data, 'coverImageUrl') &&
         optionalString(data, 'coverImageAlt', 250) &&
         data.active is bool &&
         data.createdAt is timestamp &&
@@ -304,7 +316,7 @@ service cloud.firestore {
         (!('beneficiaryCount' in data) || data.beneficiaryCount == null || (data.beneficiaryCount is number && data.beneficiaryCount >= 0)) &&
         data.beneficiaryVerified is bool &&
         data.publicationConsentConfirmed is bool &&
-        optionalString(data, 'coverImageUrl', 600) &&
+        optionalImageReference(data, 'coverImageUrl') &&
         optionalString(data, 'coverImageAlt', 250) &&
         data.status in ['DRAFT', 'PUBLISHED', 'ARCHIVED'] &&
         (!('isSample' in data) || data.isSample is bool) &&

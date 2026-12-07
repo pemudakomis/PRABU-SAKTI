@@ -1,6 +1,8 @@
 import sanitizeHtml from 'sanitize-html';
 import type { StaffRole } from '../types/editorial';
 import {
+  computeScaledImageDimensions,
+  estimateDataUrlBytes,
   estimateReadingTimeMinutes,
   formatWibDate,
   getContentOriginLabel,
@@ -15,6 +17,8 @@ import {
 } from './editorialLite';
 
 export {
+  computeScaledImageDimensions,
+  estimateDataUrlBytes,
   estimateReadingTimeMinutes,
   formatWibDate,
   getContentOriginLabel,

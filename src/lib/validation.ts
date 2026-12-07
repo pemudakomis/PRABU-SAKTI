@@ -2,6 +2,23 @@ import { z } from 'zod';
 
 export const slugRegex = /^[a-z0-9-]+$/;
 
+export const imageUrlFieldSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => {
+      if (!val) return true;
+      if (val.startsWith('/')) return !val.startsWith('//') && val.length <= 600;
+      if (/^https:\/\/[^\s]+$/.test(val)) return val.length <= 1000;
+      return (
+        val.length <= 200000 &&
+        /^data:image\/(jpeg|png|webp|avif);base64,[A-Za-z0-9+/=]+$/.test(val)
+      );
+    },
+    'URL gambar harus diawali https://, path lokal (/...), atau berasal dari Media Library (maks ~190 KB).'
+  )
+  .optional();
+
 export const articleFormSchema = z.object({
   title: z
     .string()
@@ -23,7 +40,7 @@ export const articleFormSchema = z.object({
   contentHtml: z.string().trim().min(20, 'Isi berita minimal 20 karakter'),
   categoryId: z.string().min(1, 'Kategori wajib dipilih'),
   authorId: z.string().min(1, 'Penulis wajib dipilih'),
-  featuredImageUrl: z.string().trim().max(600).optional(),
+  featuredImageUrl: imageUrlFieldSchema,
   featuredImageAlt: z.string().trim().max(250).optional(),
   featuredImageCaption: z.string().trim().max(300).optional(),
   sourceAttribution: z.string().trim().max(200).optional(),
@@ -63,7 +80,7 @@ export const socialProgramFormSchema = z.object({
   title: z.string().trim().min(3, 'Nama program minimal 3 karakter').max(160),
   slug: z.string().trim().min(2).max(120).regex(slugRegex, 'Format slug tidak valid'),
   description: z.string().trim().min(10, 'Deskripsi minimal 10 karakter').max(2000),
-  coverImageUrl: z.string().trim().max(600).optional(),
+  coverImageUrl: imageUrlFieldSchema,
   coverImageAlt: z.string().trim().max(250).optional(),
   active: z.boolean(),
 });
@@ -81,7 +98,7 @@ export const socialActivityFormSchema = z.object({
   beneficiaryCount: z.number().int().min(0).nullable().optional(),
   beneficiaryVerified: z.boolean(),
   publicationConsentConfirmed: z.boolean(),
-  coverImageUrl: z.string().trim().max(600).optional(),
+  coverImageUrl: imageUrlFieldSchema,
   coverImageAlt: z.string().trim().max(250).optional(),
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']),
 });

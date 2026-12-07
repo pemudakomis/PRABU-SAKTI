@@ -13,7 +13,7 @@ export interface SeoHeadProps {
 
 export function toAbsoluteUrl(url: string | null | undefined, origin: string): string {
   const trimmed = (url ?? '').trim();
-  if (!trimmed) return '';
+  if (!trimmed || /^data:/i.test(trimmed)) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   const cleanOrigin = origin.replace(/\/$/, '');
   return `${cleanOrigin}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;

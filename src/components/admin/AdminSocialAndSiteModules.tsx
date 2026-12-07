@@ -68,6 +68,7 @@ import type {
 export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () => void }) {
   const { user, role, can } = useAuth();
   const [programs, setPrograms] = useState<SocialProgram[]>([]);
+  const [programsIsFallback, setProgramsIsFallback] = useState(false);
   const [activities, setActivities] = useState<SocialActivity[]>([]);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -101,6 +102,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       fetchAdminSocialActivities(),
     ]);
     setPrograms(progs.items);
+    setProgramsIsFallback(progs.isFallback);
     setActivities(acts);
     if (progs.items[0] && !actProgramId) setActProgramId(progs.items[0].id);
   };
@@ -183,6 +185,20 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
     }
 
     try {
+      if (programsIsFallback) {
+        await saveSocialProgram(
+          {
+            id: prog.id,
+            title: prog.title,
+            slug: prog.slug,
+            description: prog.description,
+            coverImageUrl: prog.coverImageUrl,
+            coverImageAlt: prog.coverImageAlt,
+            active: prog.active,
+          },
+          { uid: user.uid, email: user.email ?? '', role }
+        );
+      }
       await saveSocialActivity(
         {
           id: editingActId || `act-${Date.now()}`,

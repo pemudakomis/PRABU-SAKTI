@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canPerformAction,
+  computeScaledImageDimensions,
   detectRedirectLoop,
+  estimateDataUrlBytes,
   estimateReadingTimeMinutes,
   extractUsernameDisplay,
   formatWibDate,
@@ -18,6 +20,7 @@ import {
   selectTickerArticles,
   validateImageMagicBytes,
 } from './editorial';
+import { imageUrlFieldSchema } from './validation';
 import { toAbsoluteUrl } from './seo';
 import {
   buildNewsSitemapXml,
@@ -195,10 +198,11 @@ test('resolveLoginEmail and extractUsernameDisplay support both plain usernames 
   assert.equal(extractUsernameDisplay('editor@prabusakti.id'), 'editor@prabusakti.id');
 });
 
-test('toAbsoluteUrl preserves external URLs and prefixes relative paths cleanly', () => {
+test('toAbsoluteUrl preserves external URLs, skips data URIs, and prefixes relative paths cleanly', () => {
   assert.equal(toAbsoluteUrl('https://res.cloudinary.com/demo/image.jpg', 'https://prabusakti.id'), 'https://res.cloudinary.com/demo/image.jpg');
   assert.equal(toAbsoluteUrl('/assets/logo.png', 'https://prabusakti.id/'), 'https://prabusakti.id/assets/logo.png');
   assert.equal(toAbsoluteUrl('assets/logo.png', 'https://prabusakti.id'), 'https://prabusakti.id/assets/logo.png');
+  assert.equal(toAbsoluteUrl('data:image/webp;base64,UklGRh4AAABXRUJQVlA4', 'https://prabusakti.id'), '');
   assert.equal(toAbsoluteUrl(undefined, 'https://prabusakti.id'), '');
 });
 
@@ -408,4 +412,25 @@ test('processContactSubmission reports truthful persistence/email flags and chec
     else process.env.RESEND_API_KEY = prevResend;
   }
 });
+
+test('computeScaledImageDimensions, estimateDataUrlBytes, and imageUrlFieldSchema support compact media uploads safely', () => {
+  assert.deepEqual(computeScaledImageDimensions(2400, 1600, 1200), { width: 1200, height: 800 });
+  assert.deepEqual(computeScaledImageDimensions(800, 600, 1200), { width: 800, height: 600 });
+  assert.equal(estimateDataUrlBytes('data:image/webp;base64,UklGRh4='), 5);
+
+  assert.equal(imageUrlFieldSchema.safeParse('https://cdn.example.com/foto.jpg').success, true);
+  assert.equal(imageUrlFieldSchema.safeParse('/assets/prabu-logo-192.png').success, true);
+  assert.equal(
+    imageUrlFieldSchema.safeParse('data:image/webp;base64,UklGRh4AAABXRUJQVlA4').success,
+    true
+  );
+  assert.equal(imageUrlFieldSchema.safeParse('http://insecure.example.com/foto.jpg').success, false);
+  assert.equal(imageUrlFieldSchema.safeParse('javascript:alert(1)').success, false);
+  assert.equal(imageUrlFieldSchema.safeParse('data:text/html;base64,PHNjcmlwdD4=').success, false);
+
+  const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0, 0, 0]);
+  assert.equal(validateImageMagicBytes(pdfBytes, 'application/pdf').valid, true);
+  assert.equal(validateImageMagicBytes(pdfBytes, 'image/jpeg').valid, false);
+});
+
 

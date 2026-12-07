@@ -1326,7 +1326,7 @@ export async function renderSocialMetaHtml(
 
           if (docTitle) title = `${docTitle} — PRABU SAKTI`;
           if (docDesc) description = docDesc.slice(0, 320);
-          if (docImg) {
+          if (docImg && !/^data:/i.test(docImg)) {
             image = /^https?:\/\//i.test(docImg)
               ? docImg
               : `${cleanOrigin}${docImg.startsWith('/') ? docImg : `/${docImg}`}`;
