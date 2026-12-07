@@ -9,7 +9,7 @@
         "username": { "type": "string", "maxLength": 80 },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMINISTRATOR", "EDITOR", "AUTHOR"] },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMINISTRATOR", "PEMIMPIN_REDAKSI", "EDITOR", "AUTHOR"] },
         "active": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

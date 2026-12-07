@@ -169,7 +169,7 @@ export function AdminLoginPage() {
             <div className="py-8 text-center text-xs text-[#64748B]">
               Memeriksa status autentikasi redaksi...
             </div>
-          ) : authReady && user && !role ? (
+          ) : authReady && user && !role && !loading ? (
             <div className="space-y-4">
               <div className="p-4 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-start gap-2.5">
                 <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
@@ -214,7 +214,10 @@ export function AdminLoginPage() {
                   type="text"
                   autoComplete="username"
                   value={setupIdentifier}
-                  onChange={(e) => setSetupIdentifier(e.target.value)}
+                  onChange={(e) => {
+                    setErrorMsg('');
+                    setSetupIdentifier(e.target.value);
+                  }}
                   placeholder="mis. superadmin atau admin@prabusakti.id"
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                   required
@@ -234,7 +237,10 @@ export function AdminLoginPage() {
                   type="text"
                   autoComplete="name"
                   value={setupDisplayName}
-                  onChange={(e) => setSetupDisplayName(e.target.value)}
+                  onChange={(e) => {
+                    setErrorMsg('');
+                    setSetupDisplayName(e.target.value);
+                  }}
                   placeholder="Pemimpin Redaksi / Super Admin"
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                   required
@@ -255,7 +261,10 @@ export function AdminLoginPage() {
                     type={showSetupPw ? 'text' : 'password'}
                     autoComplete="new-password"
                     value={setupPassword}
-                    onChange={(e) => setSetupPassword(e.target.value)}
+                    onChange={(e) => {
+                      setErrorMsg('');
+                      setSetupPassword(e.target.value);
+                    }}
                     placeholder="Minimal 8 karakter"
                     className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                     required
@@ -284,7 +293,10 @@ export function AdminLoginPage() {
                   type={showSetupPw ? 'text' : 'password'}
                   autoComplete="new-password"
                   value={setupConfirmPassword}
-                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setErrorMsg('');
+                    setSetupConfirmPassword(e.target.value);
+                  }}
                   placeholder="Ulangi password"
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                   required
@@ -341,7 +353,10 @@ export function AdminLoginPage() {
                     type="text"
                     autoComplete="username"
                     value={loginIdentifier}
-                    onChange={(e) => setLoginIdentifier(e.target.value)}
+                    onChange={(e) => {
+                      setErrorMsg('');
+                      setLoginIdentifier(e.target.value);
+                    }}
                     placeholder="superadmin atau email@domain.id"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                     required
@@ -362,7 +377,10 @@ export function AdminLoginPage() {
                       type={showLoginPw ? 'text' : 'password'}
                       autoComplete="current-password"
                       value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
+                      onChange={(e) => {
+                        setErrorMsg('');
+                        setLoginPassword(e.target.value);
+                      }}
                       placeholder="Masukkan password"
                       className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                       required

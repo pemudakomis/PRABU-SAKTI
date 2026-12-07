@@ -167,9 +167,13 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, subject, message, honeypot }),
       });
+      const isJson = apiRes.headers.get('content-type')?.includes('application/json');
       if (!apiRes.ok) {
-        const body = (await apiRes.json().catch(() => ({}))) as { error?: string };
+        const body = isJson ? ((await apiRes.json().catch(() => ({}))) as { error?: string }) : {};
         throw new Error(body.error || 'Pengiriman pesan ditolak sementara.');
+      }
+      if (!isJson) {
+        throw new Error('Layanan validasi kontak mengembalikan respons tidak terduga.');
       }
 
       await submitContactMessage({ name, email, subject, message });

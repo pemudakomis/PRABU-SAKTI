@@ -483,31 +483,72 @@ export function AdminMediaLibraryPage() {
           headerBase64,
         }),
       });
+      const isJson = serverCheck.headers.get('content-type')?.includes('application/json');
       if (!serverCheck.ok) {
-        const errBody = (await serverCheck.json().catch(() => ({}))) as { error?: string };
+        const errBody = isJson
+          ? ((await serverCheck.json().catch(() => ({}))) as { error?: string })
+          : {};
         throw new Error(errBody.error || 'Validasi berkas di server gagal.');
       }
 
-      // Convert to compact data URL for Firestore-backed preview (or Cloudinary when configured)
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Gagal membaca berkas.'));
-        reader.readAsDataURL(file);
-      });
+      const cloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME ?? '').trim();
+      const uploadPreset = String(import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET ?? '').trim();
 
-      if (dataUrl.length > 195000) {
-        throw new Error(
-          'Berkas gambar terlalu besar untuk penyimpanan langsung tanpa Cloudinary (>190KB setelah encoding). Kompres gambar terlebih dahulu atau konfigurasi Cloudinary.'
+      let finalUrl = '';
+      let width = 0;
+      let height = 0;
+
+      if (cloudName && uploadPreset) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('upload_preset', uploadPreset);
+        const cloudRes = await fetch(
+          `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`,
+          {
+            method: 'POST',
+            body: formData,
+          }
         );
-      }
+        const cloudJson = (await cloudRes.json().catch(() => ({}))) as {
+          secure_url?: string;
+          width?: number;
+          height?: number;
+          error?: { message?: string };
+        };
+        if (!cloudRes.ok || !cloudJson.secure_url) {
+          throw new Error(
+            cloudJson.error?.message || 'Gagal mengunggah berkas ke Cloudinary.'
+          );
+        }
+        finalUrl = cloudJson.secure_url;
+        width = Number(cloudJson.width ?? 0);
+        height = Number(cloudJson.height ?? 0);
+      } else {
+        // Fallback: compact data URL for Firestore-backed preview when Cloudinary is not configured
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('Gagal membaca berkas.'));
+          reader.readAsDataURL(file);
+        });
 
-      const dims = await new Promise<{ width: number; height: number }>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-        img.onerror = () => resolve({ width: 0, height: 0 });
-        img.src = dataUrl;
-      });
+        if (dataUrl.length > 195000) {
+          throw new Error(
+            'Berkas gambar terlalu besar untuk penyimpanan langsung tanpa Cloudinary (>190KB setelah encoding). Kompres gambar terlebih dahulu atau konfigurasi Cloudinary.'
+          );
+        }
+
+        const dims = await new Promise<{ width: number; height: number }>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+          img.onerror = () => resolve({ width: 0, height: 0 });
+          img.src = dataUrl;
+        });
+
+        finalUrl = dataUrl;
+        width = dims.width;
+        height = dims.height;
+      }
 
       const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
       const generatedName = `media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
@@ -516,11 +557,11 @@ export function AdminMediaLibraryPage() {
         {
           id: `med-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           filename: generatedName,
-          url: dataUrl,
+          url: finalUrl,
           mimeType: file.type as MediaItem['mimeType'],
           sizeBytes: file.size,
-          width: dims.width,
-          height: dims.height,
+          width,
+          height,
           altText: altText.trim() || file.name.replace(/\.[^/.]+$/, ''),
           caption: caption.trim() || undefined,
           uploadedByUid: user.uid,

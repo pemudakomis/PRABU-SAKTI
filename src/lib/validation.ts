@@ -159,7 +159,7 @@ export const createStaffUserSchema = z.object({
     .min(2, 'Nama lengkap minimal 2 karakter')
     .max(100, 'Nama lengkap maksimal 100 karakter'),
   password: staffPasswordSchema,
-  role: z.enum(['SUPER_ADMIN', 'ADMINISTRATOR', 'EDITOR', 'AUTHOR']),
+  role: z.enum(['SUPER_ADMIN', 'ADMINISTRATOR', 'PEMIMPIN_REDAKSI', 'EDITOR', 'AUTHOR']),
 });
 
 export const changePasswordSchema = z

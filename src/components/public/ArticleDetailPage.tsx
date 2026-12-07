@@ -7,7 +7,7 @@ import {
 } from '../../lib/editorial';
 import { AppLink, useRouter } from '../../lib/router';
 import { OFFICIAL_LOGO_PATH } from '../../lib/seedData';
-import { getSiteOrigin, useDocumentSeo } from '../../lib/seo';
+import { getSiteOrigin, toAbsoluteUrl, useDocumentSeo } from '../../lib/seo';
 import {
   fetchPublishedArticleBySlug,
   recordArticleView,
@@ -81,9 +81,10 @@ export function ArticleDetailPage({
         '@type': 'NewsArticle',
         headline: article.seoTitle || article.title,
         description: article.seoDescription || article.excerpt,
-        image: article.featuredImageUrl
-          ? [`${origin}${article.featuredImageUrl}`]
-          : [`${origin}${OFFICIAL_LOGO_PATH}`],
+        image: [
+          toAbsoluteUrl(article.featuredImageUrl, origin) ||
+            toAbsoluteUrl(OFFICIAL_LOGO_PATH, origin),
+        ],
         datePublished: article.publishedAt || article.createdAt,
         dateModified: article.updatedAt,
         author: {

@@ -11,7 +11,7 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db, testConnection } from '../lib/firebase';
 import {
   canPerformAction,
@@ -110,6 +110,38 @@ async function resolveUserStaffRole(uid: string): Promise<StaffRole | null> {
   return null;
 }
 
+async function syncUserProfileSafe(firebaseUser: User, displayNameOverride?: string): Promise<void> {
+  try {
+    const userRef = doc(db, 'users', firebaseUser.uid);
+    const existingUser = await getDoc(userRef);
+    const nextDisplayName =
+      displayNameOverride?.trim() ||
+      firebaseUser.displayName?.trim() ||
+      (existingUser.exists() ? String(existingUser.data().displayName ?? '').trim() : '') ||
+      'Pengguna';
+
+    if (existingUser.exists()) {
+      await updateDoc(userRef, {
+        email: firebaseUser.email ?? '',
+        displayName: nextDisplayName,
+        photoURL: firebaseUser.photoURL ?? null,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(userRef, {
+        uid: firebaseUser.uid,
+        email: firebaseUser.email ?? '',
+        displayName: nextDisplayName,
+        photoURL: firebaseUser.photoURL ?? null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('Non-blocking profile sync skipped:', err);
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [role, setRole] = useState<StaffRole | null>(null);
@@ -153,23 +185,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setUser(firebaseUser);
       try {
-        const userRef = doc(db, 'users', firebaseUser.uid);
-        const existingUser = await getDoc(userRef);
-        await setDoc(
-          userRef,
-          {
-            uid: firebaseUser.uid,
-            email: firebaseUser.email ?? '',
-            displayName: firebaseUser.displayName ?? 'Pengguna',
-            photoURL: firebaseUser.photoURL ?? null,
-            createdAt: existingUser.exists()
-              ? existingUser.data().createdAt
-              : serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-
         const resolvedRole = await resolveUserStaffRole(firebaseUser.uid);
         setRole(resolvedRole);
       } catch {
@@ -177,6 +192,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } finally {
         setAuthReady(true);
       }
+
+      void syncUserProfileSafe(firebaseUser);
     });
 
     return () => unsub();
@@ -219,30 +236,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       input.usernameOrEmail.includes('@') ? undefined : input.usernameOrEmail
     );
 
-    const cred = await createUserWithEmailAndPassword(auth, loginEmail, input.password);
-    await updateProfile(cred.user, { displayName: input.displayName.trim() });
+    let activeUser: User;
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, loginEmail, input.password);
+      activeUser = cred.user;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code ?? '')
+          : '';
+      if (code === 'auth/email-already-in-use') {
+        // Recover cleanly if a previous partial attempt created Auth user before bootstrap finished
+        const existingCred = await signInWithEmailAndPassword(auth, loginEmail, input.password);
+        activeUser = existingCred.user;
+      } else {
+        throw err;
+      }
+    }
+
+    await updateProfile(activeUser, { displayName: input.displayName.trim() });
 
     await claimSuperAdminBootstrap({
-      uid: cred.user.uid,
+      uid: activeUser.uid,
       email: loginEmail,
       username: displayUsername,
       displayName: input.displayName.trim(),
     });
 
-    await setDoc(
-      doc(db, 'users', cred.user.uid),
-      {
-        uid: cred.user.uid,
-        email: loginEmail,
-        displayName: input.displayName.trim(),
-        photoURL: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    await syncUserProfileSafe(activeUser, input.displayName.trim());
 
-    setUser(cred.user);
+    setUser(activeUser);
     setRole('SUPER_ADMIN');
     setBootstrapClaimed(true);
   };
@@ -266,6 +289,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setUser(cred.user);
     setRole(resolvedRole);
+    void syncUserProfileSafe(cred.user);
 
     await recordAuditLog({
       actorUid: cred.user.uid,

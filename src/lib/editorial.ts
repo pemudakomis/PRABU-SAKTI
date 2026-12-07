@@ -38,6 +38,15 @@ const ROLE_CAPABILITIES: Record<StaffRole, Set<RbacAction>> = {
     'view_audit_logs',
     'manage_staff_pages',
   ]),
+  PEMIMPIN_REDAKSI: new Set<RbacAction>([
+    'manage_categories_tags',
+    'publish_article',
+    'edit_any_article',
+    'create_edit_own_article',
+    'manage_social_programs',
+    'view_audit_logs',
+    'manage_staff_pages',
+  ]),
   EDITOR: new Set<RbacAction>([
     'manage_categories_tags',
     'publish_article',
@@ -59,7 +68,11 @@ export function canPerformAction(
   if (!capabilities || !capabilities.has(action)) return false;
 
   if (action === 'manage_users' && role === 'ADMINISTRATOR' && options?.targetRole) {
-    return options.targetRole === 'EDITOR' || options.targetRole === 'AUTHOR';
+    return (
+      options.targetRole === 'PEMIMPIN_REDAKSI' ||
+      options.targetRole === 'EDITOR' ||
+      options.targetRole === 'AUTHOR'
+    );
   }
 
   if (action === 'create_edit_own_article' && role === 'AUTHOR') {
@@ -167,6 +180,18 @@ export function isBreakingActive(
       : new Date(article.breakingUntil);
   if (Number.isNaN(expiry.getTime())) return false;
   return expiry.getTime() > now.getTime();
+}
+
+export function isArticleDueForPublish(
+  article: { status?: string; scheduledAt?: string | null; deletedAt?: string | null },
+  nowMs: number = Date.now()
+): boolean {
+  if (article.status !== 'SCHEDULED') return false;
+  if (article.deletedAt) return false;
+  if (!article.scheduledAt) return false;
+  const scheduledMs = Date.parse(article.scheduledAt);
+  if (!Number.isFinite(scheduledMs)) return false;
+  return scheduledMs <= nowMs;
 }
 
 export function detectRedirectLoop(

@@ -15,8 +15,6 @@ import {
   INITIAL_SOCIAL_PROGRAMS,
   INITIAL_STAFF_MEMBERS,
   INITIAL_TAGS,
-  SAMPLE_ARTICLES,
-  SAMPLE_SOCIAL_ACTIVITIES,
 } from './lib/seedData';
 import { useDocumentSeo } from './lib/seo';
 import {
@@ -95,14 +93,17 @@ function AppShell() {
   const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
   const [tags, setTags] = useState<Tag[]>(INITIAL_TAGS);
   const [authors, setAuthors] = useState<Author[]>(INITIAL_AUTHORS);
-  const [articles, setArticles] = useState<Article[]>(SAMPLE_ARTICLES);
+  const [articles, setArticles] = useState<Article[]>([]);
   const [programs, setPrograms] = useState<SocialProgram[]>(INITIAL_SOCIAL_PROGRAMS);
-  const [activities, setActivities] = useState<SocialActivity[]>(SAMPLE_SOCIAL_ACTIVITIES);
+  const [activities, setActivities] = useState<SocialActivity[]>([]);
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>(INITIAL_STAFF_MEMBERS);
   const [viewTotals, setViewTotals] = useState<Map<string, number>>(new Map());
-  const [isSampleData, setIsSampleData] = useState<boolean>(true);
+  const [isSampleData, setIsSampleData] = useState<boolean>(false);
+  const [publicLoading, setPublicLoading] = useState<boolean>(true);
+  const [publicError, setPublicError] = useState<boolean>(false);
 
   const loadPublicData = useCallback(async () => {
+    setPublicError(false);
     try {
       const [settings, cats, tgs, auths, arts, progs, acts, staff, views] = await Promise.all([
         fetchSiteSettings(),
@@ -126,7 +127,9 @@ function AppShell() {
       setStaffMembers(staff);
       setViewTotals(views);
     } catch {
-      // Fallback preview data already loaded initially
+      setPublicError(true);
+    } finally {
+      setPublicLoading(false);
     }
   }, []);
 
@@ -160,6 +163,7 @@ function AppShell() {
         viewTotals={viewTotals}
         siteSettings={siteSettings}
         isSampleData={isSampleData}
+        loading={publicLoading}
       />
     );
   } else if (trimmedPath.startsWith('/berita/')) {
@@ -245,6 +249,25 @@ function AppShell() {
 
   return (
     <PublicLayout categories={categories} siteSettings={siteSettings}>
+      {publicError && (
+        <div
+          role="alert"
+          className="bg-red-50 border-b border-red-200 text-xs text-[#B52335]"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-4">
+            <span>
+              Gagal memuat data berita terbaru dari server. Periksa koneksi internet Anda lalu coba lagi.
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadPublicData()}
+              className="px-3 py-1 bg-[#B52335] text-white font-semibold rounded hover:bg-[#991b2b] whitespace-nowrap shrink-0"
+            >
+              Muat Ulang Data
+            </button>
+          </div>
+        </div>
+      )}
       {content}
     </PublicLayout>
   );

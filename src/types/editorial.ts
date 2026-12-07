@@ -1,4 +1,4 @@
-export type StaffRole = 'SUPER_ADMIN' | 'ADMINISTRATOR' | 'EDITOR' | 'AUTHOR';
+export type StaffRole = 'SUPER_ADMIN' | 'ADMINISTRATOR' | 'PEMIMPIN_REDAKSI' | 'EDITOR' | 'AUTHOR';
 
 export type ArticleStatus =
   | 'DRAFT'

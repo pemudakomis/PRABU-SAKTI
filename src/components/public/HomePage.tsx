@@ -23,6 +23,7 @@ export function HomePage({
   viewTotals,
   siteSettings,
   isSampleData,
+  loading = false,
 }: {
   articles: Article[];
   categories: Category[];
@@ -30,6 +31,7 @@ export function HomePage({
   viewTotals: Map<string, number>;
   siteSettings: SiteSetting;
   isSampleData: boolean;
+  loading?: boolean;
 }) {
   const [visibleCount, setVisibleCount] = useState(6);
 
@@ -106,6 +108,30 @@ export function HomePage({
     }
     return articles.slice(0, 5);
   }, [articles, hasRealViews, viewTotals]);
+
+  if (loading && articles.length === 0) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8" aria-busy="true">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-7 aspect-[16/9] bg-slate-200 rounded-md animate-pulse" />
+          <div className="lg:col-span-5 space-y-4 flex flex-col justify-center">
+            <div className="h-4 w-36 bg-slate-200 rounded animate-pulse" />
+            <div className="h-9 w-full bg-slate-200 rounded animate-pulse" />
+            <div className="h-9 w-4/5 bg-slate-200 rounded animate-pulse" />
+            <div className="h-16 w-full bg-slate-100 rounded animate-pulse" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {[0, 1, 2].map((idx) => (
+            <div key={idx} className="space-y-3">
+              <div className="aspect-[4/3] bg-slate-200 rounded-md animate-pulse" />
+              <div className="h-5 w-4/5 bg-slate-200 rounded animate-pulse" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -381,40 +407,42 @@ export function HomePage({
 
           {/* Sidebar: Populer (or Honest Fallback) & Kategori */}
           <aside className="lg:col-span-4 space-y-8">
-            <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5">
-              <h2 className="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-4 border-b border-slate-300">
-                {hasRealViews ? 'Berita Populer' : 'Berita Terbaru Lainnya'}
-              </h2>
-              <ol className="space-y-4">
-                {sidebarArticles.map((art, idx) => {
-                  const views = viewTotals.get(art.id) ?? 0;
-                  return (
-                    <li key={art.id} className="flex items-start gap-3">
-                      <span className="font-mono-tabular text-lg font-bold text-[#C8A45D] leading-none pt-0.5 w-6 shrink-0">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <div className="min-w-0">
-                        <AppLink
-                          href={`/berita/${art.slug}`}
-                          className="text-sm font-semibold text-[#172033] hover:text-[#B52335] leading-snug block"
-                        >
-                          {art.title}
-                        </AppLink>
-                        <div className="mt-1 text-xs text-[#64748B] flex items-center gap-2">
-                          <span>{art.categoryName}</span>
-                          {hasRealViews && views > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-mono-tabular">{views} pembaca</span>
-                            </>
-                          )}
+            {sidebarArticles.length > 0 && (
+              <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5">
+                <h2 className="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-4 border-b border-slate-300">
+                  {hasRealViews ? 'Berita Populer' : 'Berita Terbaru Lainnya'}
+                </h2>
+                <ol className="space-y-4">
+                  {sidebarArticles.map((art, idx) => {
+                    const views = viewTotals.get(art.id) ?? 0;
+                    return (
+                      <li key={art.id} className="flex items-start gap-3">
+                        <span className="font-mono-tabular text-lg font-bold text-[#C8A45D] leading-none pt-0.5 w-6 shrink-0">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <div className="min-w-0">
+                          <AppLink
+                            href={`/berita/${art.slug}`}
+                            className="text-sm font-semibold text-[#172033] hover:text-[#B52335] leading-snug block"
+                          >
+                            {art.title}
+                          </AppLink>
+                          <div className="mt-1 text-xs text-[#64748B] flex items-center gap-2">
+                            <span>{art.categoryName}</span>
+                            {hasRealViews && views > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono-tabular">{views} pembaca</span>
+                              </>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            )}
 
             <div className="border border-slate-200 rounded-md p-5 bg-white">
               <h2 className="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-3 border-b border-slate-200">

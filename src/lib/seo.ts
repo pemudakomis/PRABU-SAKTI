@@ -11,6 +11,14 @@ export interface SeoHeadProps {
   jsonLd?: Array<Record<string, unknown>>;
 }
 
+export function toAbsoluteUrl(url: string | null | undefined, origin: string): string {
+  const trimmed = (url ?? '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const cleanOrigin = origin.replace(/\/$/, '');
+  return `${cleanOrigin}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+}
+
 export function getSiteOrigin(): string {
   if (typeof window !== 'undefined') {
     const envUrl = import.meta.env.VITE_SITE_URL as string | undefined;
@@ -50,12 +58,9 @@ export function useDocumentSeo({
 }: SeoHeadProps) {
   useEffect(() => {
     const origin = getSiteOrigin();
-    const canonicalUrl = `${origin}${canonicalPath.startsWith('/') ? canonicalPath : `/${canonicalPath}`}`;
-    const resolvedOgImage = ogImage
-      ? ogImage.startsWith('http')
-        ? ogImage
-        : `${origin}${ogImage}`
-      : `${origin}${OFFICIAL_LOGO_PATH}`;
+    const canonicalUrl = toAbsoluteUrl(canonicalPath, origin);
+    const resolvedOgImage =
+      toAbsoluteUrl(ogImage, origin) || toAbsoluteUrl(OFFICIAL_LOGO_PATH, origin);
 
     document.title = title;
     setMetaTag('name', 'description', description);

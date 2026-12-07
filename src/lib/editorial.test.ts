@@ -6,6 +6,7 @@ import {
   estimateReadingTimeMinutes,
   extractUsernameDisplay,
   formatWibDate,
+  isArticleDueForPublish,
   isBreakingActive,
   isInternalUsernameEmail,
   isSafeHttpUrl,
@@ -14,6 +15,13 @@ import {
   sanitizeArticleHtml,
   validateImageMagicBytes,
 } from './editorial';
+import { toAbsoluteUrl } from './seo';
+import {
+  buildNewsSitemapXml,
+  buildRobotsTxt,
+  buildRssFeedXml,
+  buildSitemapXml,
+} from './serverBackend';
 
 test('normalizeSlug normalizes Indonesian titles and strips unsafe characters', () => {
   assert.equal(normalizeSlug('  Ekonomi Maritim & Pelabuhan Nusantara! 2026  '), 'ekonomi-maritim-pelabuhan-nusantara-2026');
@@ -38,13 +46,22 @@ test('sanitizeArticleHtml strips XSS payloads and enforces safe external links',
   assert.equal(clean.includes('rel="noopener noreferrer"'), true);
 });
 
-test('canPerformAction enforces RBAC hierarchy and Author ownership', () => {
+test('canPerformAction enforces RBAC hierarchy including PEMIMPIN_REDAKSI and Author ownership', () => {
   assert.equal(canPerformAction('AUTHOR', 'publish_article'), false);
   assert.equal(canPerformAction('EDITOR', 'publish_article'), true);
   assert.equal(canPerformAction('EDITOR', 'manage_users'), false);
+  assert.equal(canPerformAction('EDITOR', 'view_audit_logs'), false);
+  assert.equal(canPerformAction('PEMIMPIN_REDAKSI', 'publish_article'), true);
+  assert.equal(canPerformAction('PEMIMPIN_REDAKSI', 'view_audit_logs'), true);
+  assert.equal(canPerformAction('PEMIMPIN_REDAKSI', 'manage_users'), false);
+  assert.equal(canPerformAction('PEMIMPIN_REDAKSI', 'manage_settings'), false);
   assert.equal(
     canPerformAction('ADMINISTRATOR', 'manage_users', { targetRole: 'SUPER_ADMIN' }),
     false
+  );
+  assert.equal(
+    canPerformAction('ADMINISTRATOR', 'manage_users', { targetRole: 'PEMIMPIN_REDAKSI' }),
+    true
   );
   assert.equal(
     canPerformAction('ADMINISTRATOR', 'manage_users', { targetRole: 'EDITOR' }),
@@ -81,6 +98,30 @@ test('isBreakingActive respects expiry timestamp', () => {
     false
   );
   assert.equal(isBreakingActive({ isBreaking: false, breakingUntil: null }, now), false);
+});
+
+test('isArticleDueForPublish matches only non-deleted SCHEDULED articles at or past scheduledAt', () => {
+  const nowMs = Date.parse('2026-12-06T12:00:00Z');
+  assert.equal(
+    isArticleDueForPublish({ status: 'SCHEDULED', scheduledAt: '2026-12-06T11:59:00Z', deletedAt: null }, nowMs),
+    true
+  );
+  assert.equal(
+    isArticleDueForPublish({ status: 'SCHEDULED', scheduledAt: '2026-12-06T12:00:00Z', deletedAt: null }, nowMs),
+    true
+  );
+  assert.equal(
+    isArticleDueForPublish({ status: 'SCHEDULED', scheduledAt: '2026-12-06T12:05:00Z', deletedAt: null }, nowMs),
+    false
+  );
+  assert.equal(
+    isArticleDueForPublish({ status: 'SCHEDULED', scheduledAt: '2026-12-06T11:00:00Z', deletedAt: '2026-12-06T11:30:00Z' }, nowMs),
+    false
+  );
+  assert.equal(
+    isArticleDueForPublish({ status: 'DRAFT', scheduledAt: '2026-12-06T11:00:00Z', deletedAt: null }, nowMs),
+    false
+  );
 });
 
 test('detectRedirectLoop prevents direct self-loops and multi-hop cycles', () => {
@@ -123,5 +164,68 @@ test('resolveLoginEmail and extractUsernameDisplay support both plain usernames 
   assert.equal(extractUsernameDisplay('superadmin@users.prabusakti.internal'), 'superadmin');
   assert.equal(extractUsernameDisplay('superadmin@users.prabusakti.internal', 'bos_redaksi'), 'bos_redaksi');
   assert.equal(extractUsernameDisplay('editor@prabusakti.id'), 'editor@prabusakti.id');
+});
+
+test('toAbsoluteUrl preserves external URLs and prefixes relative paths cleanly', () => {
+  assert.equal(toAbsoluteUrl('https://res.cloudinary.com/demo/image.jpg', 'https://prabusakti.id'), 'https://res.cloudinary.com/demo/image.jpg');
+  assert.equal(toAbsoluteUrl('/assets/logo.png', 'https://prabusakti.id/'), 'https://prabusakti.id/assets/logo.png');
+  assert.equal(toAbsoluteUrl('assets/logo.png', 'https://prabusakti.id'), 'https://prabusakti.id/assets/logo.png');
+  assert.equal(toAbsoluteUrl(undefined, 'https://prabusakti.id'), '');
+});
+
+test('SEO XML and robots builders escape XML and filter news sitemap by 48h window', () => {
+  const nowMs = Date.parse('2026-12-06T12:00:00Z');
+  const robots = buildRobotsTxt('https://prabusakti.id');
+  assert.equal(robots.includes('Disallow: /admin'), true);
+  assert.equal(robots.includes('Sitemap: https://prabusakti.id/sitemap.xml'), true);
+
+  const docs = [
+    {
+      title: 'Berita & Aksi <Terbaru>',
+      slug: 'berita-aksi-terbaru',
+      excerpt: 'Ringkasan berita <penting> & akurat.',
+      status: 'PUBLISHED',
+      publishedAt: '2026-12-06T08:00:00Z',
+      lastmod: '2026-12-06T08:00:00Z',
+    },
+    {
+      title: 'Berita Arsip Lama',
+      slug: 'berita-arsip-lama',
+      excerpt: 'Sudah lebih dari 48 jam.',
+      status: 'PUBLISHED',
+      publishedAt: '2026-12-01T08:00:00Z',
+      lastmod: '2026-12-01T08:00:00Z',
+    },
+  ];
+
+  const sitemap = buildSitemapXml('https://prabusakti.id', {
+    articles: docs,
+    categories: [{ slug: 'nasional' }],
+    tags: [{ slug: 'ekonomi' }],
+    socialActivities: [
+      {
+        slug: 'aksi-sosial-1',
+        status: 'PUBLISHED',
+        publicationConsentConfirmed: true,
+      },
+      {
+        slug: 'aksi-tanpa-persetujuan',
+        status: 'PUBLISHED',
+        publicationConsentConfirmed: false,
+      },
+    ],
+  });
+  assert.equal(sitemap.includes('https://prabusakti.id/berita/berita-aksi-terbaru'), true);
+  assert.equal(sitemap.includes('https://prabusakti.id/berita/berita-arsip-lama'), true);
+  assert.equal(sitemap.includes('https://prabusakti.id/sosial/aksi-sosial-1'), true);
+  assert.equal(sitemap.includes('aksi-tanpa-persetujuan'), false);
+
+  const newsSitemap = buildNewsSitemapXml('https://prabusakti.id', docs, nowMs);
+  assert.equal(newsSitemap.includes('Berita &amp; Aksi &lt;Terbaru&gt;'), true);
+  assert.equal(newsSitemap.includes('berita-arsip-lama'), false);
+
+  const rss = buildRssFeedXml('https://prabusakti.id', docs);
+  assert.equal(rss.includes('<rss version="2.0">'), true);
+  assert.equal(rss.includes('Berita &amp; Aksi &lt;Terbaru&gt;'), true);
 });
 

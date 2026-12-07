@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Database, ExternalLink } from 'lucide-react';
+import { Clock, Database, ExternalLink } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { formatWibDate } from '../../lib/editorial';
+import { formatWibDate, isArticleDueForPublish } from '../../lib/editorial';
 import { AppLink } from '../../lib/router';
 import {
   fetchAdminArticles,
   fetchAdminSocialActivities,
   fetchArticleViewTotals,
   fetchAuditLogs,
+  publishDueScheduledArticles,
   seedInitialDatabase,
 } from '../../services/firestoreService';
 import type { Article, AuditLog, SocialActivity } from '../../types/editorial';
@@ -21,6 +22,8 @@ export function AdminDashboardOverview({ onDatabaseMutated }: { onDatabaseMutate
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
   const [seedMessage, setSeedMessage] = useState('');
+  const [publishingDue, setPublishingDue] = useState(false);
+  const [dueMessage, setDueMessage] = useState('');
 
   const loadData = async () => {
     if (!user || !role) return;
@@ -69,10 +72,35 @@ export function AdminDashboardOverview({ onDatabaseMutated }: { onDatabaseMutate
     }
   };
 
+  const handlePublishDue = async () => {
+    if (!user || !role) return;
+    setPublishingDue(true);
+    setDueMessage('');
+    try {
+      const res = await publishDueScheduledArticles({
+        uid: user.uid,
+        email: user.email ?? '',
+        role,
+      });
+      setDueMessage(
+        res.publishedCount > 0
+          ? `Berhasil menerbitkan ${res.publishedCount} artikel terjadwal yang jatuh tempo.`
+          : 'Tidak ada artikel terjadwal yang jatuh tempo saat ini.'
+      );
+      await loadData();
+      onDatabaseMutated();
+    } catch (err) {
+      setDueMessage(err instanceof Error ? err.message : 'Gagal menerbitkan artikel terjadwal.');
+    } finally {
+      setPublishingDue(false);
+    }
+  };
+
   const publishedCount = articles.filter((a) => a.status === 'PUBLISHED').length;
   const draftCount = articles.filter((a) => a.status === 'DRAFT').length;
   const pendingCount = articles.filter((a) => a.status === 'PENDING_REVIEW').length;
   const scheduledCount = articles.filter((a) => a.status === 'SCHEDULED').length;
+  const dueScheduledArticles = articles.filter((a) => isArticleDueForPublish(a));
 
   const gaConfigured = Boolean(import.meta.env.VITE_GA_ID);
   const gscConfigured = Boolean(import.meta.env.VITE_GOOGLE_SITE_VERIFICATION);
@@ -100,6 +128,33 @@ export function AdminDashboardOverview({ onDatabaseMutated }: { onDatabaseMutate
           </div>
         ))}
       </div>
+
+      {/* Scheduled Publishing Action Banner */}
+      {can('publish_article') && (dueScheduledArticles.length > 0 || dueMessage) && (
+        <div className="bg-amber-50 border border-amber-300 rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <Clock className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1 text-xs">
+              {dueScheduledArticles.length > 0 && (
+                <p className="font-semibold text-amber-950">
+                  {dueScheduledArticles.length} artikel terjadwal sudah melewati waktu tayang.
+                </p>
+              )}
+              {dueMessage && <p className="font-medium text-emerald-800">{dueMessage}</p>}
+            </div>
+          </div>
+          {dueScheduledArticles.length > 0 && (
+            <button
+              type="button"
+              disabled={publishingDue}
+              onClick={() => void handlePublishDue()}
+              className="px-4 py-2 bg-[#081B3A] text-white text-xs font-semibold rounded hover:bg-[#0f2b57] disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              {publishingDue ? 'Menerbitkan...' : 'Terbitkan Jatuh Tempo Sekarang'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Analytics & Database Initialization */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

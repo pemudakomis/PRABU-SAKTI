@@ -21,6 +21,7 @@ import {
   estimateReadingTimeMinutes,
   extractUsernameDisplay,
   getWibDateKey,
+  isArticleDueForPublish,
   normalizeSlug,
   sanitizeArticleHtml,
 } from '../lib/editorial';
@@ -275,7 +276,7 @@ export async function fetchPublishedArticles(): Promise<{
     );
     const snap = await getDocs(q);
     if (snap.empty) {
-      return { items: SAMPLE_ARTICLES, isFallback: true };
+      return { items: [], isFallback: false };
     }
     const items = snap.docs
       .map((d) => mapArticle(d.data(), d.id))
@@ -285,7 +286,7 @@ export async function fetchPublishedArticles(): Promise<{
           new Date(b.publishedAt ?? b.createdAt).getTime() -
           new Date(a.publishedAt ?? a.createdAt).getTime()
       );
-    return { items, isFallback: false };
+    return { items, isFallback: items.some((a) => Boolean(a.isSample)) };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'articles');
   }
@@ -345,16 +346,6 @@ export async function fetchPublishedArticleBySlug(
     const redirectTo = await resolveRedirectSlug(cleanSlug);
     if (redirectTo && redirectTo !== cleanSlug) {
       return { article: null, redirectedTo: redirectTo };
-    }
-
-    const sampleMatch = SAMPLE_ARTICLES.find((a) => a.slug === cleanSlug);
-    if (sampleMatch) {
-      const allLive = await getDocs(
-        query(collection(db, 'articles'), where('status', '==', 'PUBLISHED'), limit(1))
-      );
-      if (allLive.empty) {
-        return { article: sampleMatch };
-      }
     }
 
     return { article: null };
@@ -456,12 +447,12 @@ export async function fetchPublishedSocialActivities(): Promise<{
         limit(100)
       )
     );
-    if (snap.empty) return { items: SAMPLE_SOCIAL_ACTIVITIES, isFallback: true };
+    if (snap.empty) return { items: [], isFallback: false };
     const items = snap.docs
       .map((d) => mapSocialActivity(d.data(), d.id))
       .filter((a) => !a.deletedAt)
       .sort((a, b) => b.activityDate.localeCompare(a.activityDate));
-    return { items, isFallback: false };
+    return { items, isFallback: items.some((a) => Boolean(a.isSample)) };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'socialActivities');
   }
@@ -496,17 +487,6 @@ export async function fetchSocialActivityBySlug(
     if (!snap.empty) {
       const mapped = mapSocialActivity(snap.docs[0].data(), snap.docs[0].id);
       return mapped.deletedAt ? null : mapped;
-    }
-    const checkAny = await getDocs(
-      query(
-        collection(db, 'socialActivities'),
-        where('status', '==', 'PUBLISHED'),
-        where('publicationConsentConfirmed', '==', true),
-        limit(1)
-      )
-    );
-    if (checkAny.empty) {
-      return SAMPLE_SOCIAL_ACTIVITIES.find((a) => a.slug === cleanSlug) ?? null;
     }
     return null;
   } catch (error) {
@@ -772,6 +752,55 @@ export async function softDeleteArticle(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `articles/${article.id}`);
+  }
+}
+
+export async function publishDueScheduledArticles(
+  actor: { uid: string; email: string; role: StaffRole }
+): Promise<{ publishedCount: number; publishedIds: string[] }> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'articles'), where('status', '==', 'SCHEDULED'), limit(50))
+    );
+    const dueDocs = snap.docs.filter((d) => {
+      const data = d.data();
+      return isArticleDueForPublish({
+        status: String(data.status ?? ''),
+        scheduledAt: toNullableIso(data.scheduledAt),
+        deletedAt: toNullableIso(data.deletedAt),
+      });
+    });
+
+    if (dueDocs.length === 0) {
+      return { publishedCount: 0, publishedIds: [] };
+    }
+
+    const batch = writeBatch(db);
+    const publishedIds: string[] = [];
+    for (const d of dueDocs) {
+      const data = d.data();
+      batch.update(doc(db, 'articles', d.id), {
+        status: 'PUBLISHED',
+        publishedAt: data.publishedAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      publishedIds.push(d.id);
+    }
+    await batch.commit();
+
+    await recordAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'CRON_PUBLISH_SCHEDULED',
+      targetType: 'article',
+      targetId: publishedIds[0],
+      summary: `Menerbitkan ${publishedIds.length} artikel terjadwal yang telah jatuh tempo`,
+    });
+
+    return { publishedCount: publishedIds.length, publishedIds };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'articles/scheduled');
   }
 }
 

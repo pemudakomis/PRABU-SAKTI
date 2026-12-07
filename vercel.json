@@ -5,6 +5,22 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/robots.txt",
+      "destination": "/api/seo?type=robots"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/seo?type=sitemap"
+    },
+    {
+      "source": "/news-sitemap.xml",
+      "destination": "/api/seo?type=news-sitemap"
+    },
+    {
+      "source": "/feed.xml",
+      "destination": "/api/seo?type=feed"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

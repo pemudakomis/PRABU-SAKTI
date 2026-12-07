@@ -797,7 +797,8 @@ function generateStrongStaffPassword(): string {
 const ROLE_TIER_DESCRIPTIONS: Record<StaffRole, string> = {
   AUTHOR: 'AUTHOR — Menulis draft & ajukan review artikel milik sendiri',
   EDITOR: 'EDITOR — Terbitkan berita, kelola kategori/tag & program sosial',
-  ADMINISTRATOR: 'ADMINISTRATOR — Kelola pengaturan portal, Editor & Author',
+  PEMIMPIN_REDAKSI: 'PEMIMPIN_REDAKSI — Pimpinan Redaksi (terbit berita, kendali penuh editorial, program sosial & audit log)',
+  ADMINISTRATOR: 'ADMINISTRATOR — Kelola pengaturan portal, Pemimpin Redaksi, Editor & Author',
   SUPER_ADMIN: 'SUPER_ADMIN — Kontrol penuh sistem & seluruh tingkatan akun',
 };
 
@@ -1049,6 +1050,7 @@ export function AdminUsersRbacPage() {
             >
               <option value="AUTHOR">AUTHOR — Penulis Berita (Draft &amp; Review)</option>
               <option value="EDITOR">EDITOR — Redaktur (Terbit Berita, Rubrik &amp; Sosial)</option>
+              <option value="PEMIMPIN_REDAKSI">PEMIMPIN_REDAKSI — Pimpinan Redaksi (Editorial &amp; Audit)</option>
               {role === 'SUPER_ADMIN' && (
                 <>
                   <option value="ADMINISTRATOR">ADMINISTRATOR — Pengelola Portal &amp; Staf</option>
@@ -1127,6 +1129,7 @@ export function AdminUsersRbacPage() {
                             >
                               <option value="AUTHOR">AUTHOR</option>
                               <option value="EDITOR">EDITOR</option>
+                              <option value="PEMIMPIN_REDAKSI">PEMIMPIN_REDAKSI</option>
                               {role === 'SUPER_ADMIN' && (
                                 <>
                                   <option value="ADMINISTRATOR">ADMINISTRATOR</option>
