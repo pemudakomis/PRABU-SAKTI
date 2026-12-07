@@ -782,6 +782,22 @@ export async function saveArticle(params: {
 
     return id;
   } catch (error) {
+    console.error('saveArticle debug payload meta:', {
+      id,
+      slug: cleanSlug,
+      titleLen: params.input.title.trim().length,
+      excerptLen: params.input.excerpt.trim().length,
+      htmlLen: cleanHtml.length,
+      categoryId: params.input.categoryId,
+      categorySlug: params.input.categorySlug,
+      authorId: params.input.authorId,
+      authorUid: params.input.authorUid,
+      authorSlug: params.input.authorSlug,
+      featuredImageUrlLen: params.input.featuredImageUrl?.trim().length ?? 0,
+      status: params.input.status,
+      contentOrigin: params.input.contentOrigin,
+      readingTimeMinutes,
+    });
     handleFirestoreError(error, OperationType.WRITE, `articles/${id}`);
   }
 }
