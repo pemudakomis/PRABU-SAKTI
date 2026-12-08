@@ -61,28 +61,32 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
       return;
     }
 
-    const id = editingId || `cat-${parsed.data.slug}`;
-    await saveCategory(
-      {
-        id,
-        name: parsed.data.name,
-        slug: parsed.data.slug,
-        description: parsed.data.description,
-        menuOrder: parsed.data.menuOrder,
-        inMoreMenu: parsed.data.inMoreMenu,
-      },
-      !editingId,
-      { uid: user.uid, email: user.email ?? '', role }
-    );
+    try {
+      const id = editingId || `cat-${parsed.data.slug}`;
+      await saveCategory(
+        {
+          id,
+          name: parsed.data.name,
+          slug: parsed.data.slug,
+          description: parsed.data.description,
+          menuOrder: parsed.data.menuOrder,
+          inMoreMenu: parsed.data.inMoreMenu,
+        },
+        !editingId,
+        { uid: user.uid, email: user.email ?? '', role }
+      );
 
-    setEditingId(null);
-    setName('');
-    setSlug('');
-    setDescription('');
-    setMenuOrder(categories.length + 1);
-    setInMoreMenu(false);
-    await load();
-    onDatabaseMutated();
+      setEditingId(null);
+      setName('');
+      setSlug('');
+      setDescription('');
+      setMenuOrder(categories.length + 1);
+      setInMoreMenu(false);
+      await load();
+      onDatabaseMutated();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan kategori.');
+    }
   };
 
   const handleConfirmDelete = async () => {
@@ -333,20 +337,24 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
       setErrorMsg(parsed.error.issues[0]?.message || 'Data tag tidak valid.');
       return;
     }
-    await saveTag(
-      {
-        id: `tag-${parsed.data.slug}`,
-        name: parsed.data.name,
-        slug: parsed.data.slug,
-        description: parsed.data.description,
-      },
-      { uid: user.uid, email: user.email ?? '', role }
-    );
-    setName('');
-    setSlug('');
-    setDescription('');
-    await load();
-    onDatabaseMutated();
+    try {
+      await saveTag(
+        {
+          id: `tag-${parsed.data.slug}`,
+          name: parsed.data.name,
+          slug: parsed.data.slug,
+          description: parsed.data.description,
+        },
+        { uid: user.uid, email: user.email ?? '', role }
+      );
+      setName('');
+      setSlug('');
+      setDescription('');
+      await load();
+      onDatabaseMutated();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan tag.');
+    }
   };
 
   return (
@@ -413,13 +421,18 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
                     type="button"
                     onClick={async () => {
                       if (!user || !role) return;
-                      await deleteTagById(t.id, {
-                        uid: user.uid,
-                        email: user.email ?? '',
-                        role,
-                      });
-                      await load();
-                      onDatabaseMutated();
+                      setErrorMsg('');
+                      try {
+                        await deleteTagById(t.id, {
+                          uid: user.uid,
+                          email: user.email ?? '',
+                          role,
+                        });
+                        await load();
+                        onDatabaseMutated();
+                      } catch (err) {
+                        setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus tag.');
+                      }
                     }}
                     className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
                   >

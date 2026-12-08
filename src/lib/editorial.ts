@@ -10,6 +10,7 @@ import {
   getWibDateKey,
   hasViewedArticleToday,
   isBreakingActive,
+  isSafeEditorImageUrl,
   isSafeHttpUrl,
   isValidImageReferenceClient,
   markArticleViewedToday,
@@ -29,6 +30,7 @@ export {
   getWibDateKey,
   hasViewedArticleToday,
   isBreakingActive,
+  isSafeEditorImageUrl,
   isSafeHttpUrl,
   isValidImageReferenceClient,
   markArticleViewedToday,
@@ -154,10 +156,11 @@ export function sanitizeArticleHtml(dirtyHtml: string): string {
     },
     allowedSchemes: ['http', 'https', 'mailto'],
     allowedSchemesByTag: {
-      img: ['http', 'https'],
+      img: ['http', 'https', 'data'],
       a: ['http', 'https', 'mailto'],
     },
     allowProtocolRelative: false,
+    exclusiveFilter: (frame) => frame.tag === 'img' && !(frame.attribs.src || '').trim(),
     transformTags: {
       h1: 'h2',
       a: (tagName, attribs) => {
@@ -171,13 +174,27 @@ export function sanitizeArticleHtml(dirtyHtml: string): string {
           },
         };
       },
-      img: (tagName, attribs) => ({
-        tagName,
-        attribs: {
-          ...attribs,
-          loading: 'lazy',
-        },
-      }),
+      img: (tagName, attribs) => {
+        const src = (attribs.src || '').trim();
+        if (src.toLowerCase().startsWith('data:') && !isValidImageReferenceClient(src)) {
+          return {
+            tagName,
+            attribs: {
+              ...attribs,
+              src: '',
+              loading: 'lazy',
+            },
+          };
+        }
+        return {
+          tagName,
+          attribs: {
+            ...attribs,
+            src,
+            loading: 'lazy',
+          },
+        };
+      },
     },
   });
 

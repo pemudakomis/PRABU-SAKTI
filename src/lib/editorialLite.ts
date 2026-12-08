@@ -137,6 +137,15 @@ export function isSafeHttpUrl(url: string): boolean {
   }
 }
 
+export function isSafeEditorImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    return isValidImageReferenceClient(trimmed);
+  }
+  return isSafeHttpUrl(trimmed);
+}
+
 export interface KeyValueStorageLike {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;

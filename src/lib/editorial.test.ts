@@ -13,6 +13,7 @@ import {
   isArticleDueForPublish,
   isBreakingActive,
   isInternalUsernameEmail,
+  isSafeEditorImageUrl,
   isSafeHttpUrl,
   markArticleViewedToday,
   normalizeSlug,
@@ -503,5 +504,22 @@ test('validateArticlePayloadForFirestore enforces Firestore Rules constraints in
   );
 });
 
+test('isSafeEditorImageUrl and sanitizeArticleHtml allow compact raster data images while blocking SVG/XSS', () => {
+  const validWebp = `data:image/webp;base64,${'A'.repeat(120)}`;
+  const validJpeg = `data:image/jpeg;base64,${'B'.repeat(120)}`;
+  const svgPayload = 'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+';
 
+  assert.equal(isSafeEditorImageUrl('https://res.cloudinary.com/demo/sample.jpg'), true);
+  assert.equal(isSafeEditorImageUrl('/assets/prabu-logo-192.png'), true);
+  assert.equal(isSafeEditorImageUrl(validWebp), true);
+  assert.equal(isSafeEditorImageUrl(svgPayload), false);
+  assert.equal(isSafeEditorImageUrl('javascript:alert(1)'), false);
+
+  const sanitized = sanitizeArticleHtml(
+    `<p>Dokumentasi</p><img src="${validJpeg}" alt="Foto Lapangan" /><img src="${svgPayload}" alt="SVG Berbahaya" />`
+  );
+  assert.equal(sanitized.includes(validJpeg), true);
+  assert.equal(sanitized.includes('image/svg+xml'), false);
+  assert.equal(sanitized.includes('SVG Berbahaya'), false);
+});
 

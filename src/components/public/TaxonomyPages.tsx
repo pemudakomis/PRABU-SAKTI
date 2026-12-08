@@ -32,6 +32,8 @@ export function TaxonomyArchivePage({
   const category = mode === 'category' ? categories.find((c) => c.slug === slug) : undefined;
   const tag = mode === 'tag' ? tags.find((t) => t.slug === slug) : undefined;
   const author = mode === 'author' ? authors.find((a) => a.slug === slug) : undefined;
+  const entityMissing =
+    mode === 'category' ? !category : mode === 'tag' ? !tag : !author;
 
   const filtered = useMemo(() => {
     if (mode === 'category') return articles.filter((a) => a.categorySlug === slug);
@@ -90,6 +92,7 @@ export function TaxonomyArchivePage({
     title: `${title} — ${siteSettings.siteName}`,
     description,
     canonicalPath: currentPage > 1 ? `${basePath}?page=${currentPage}` : basePath,
+    noindex: entityMissing,
     jsonLd,
   });
 
@@ -120,10 +123,17 @@ export function TaxonomyArchivePage({
       </header>
 
       {paged.length === 0 ? (
-        <div className="py-12 text-center bg-[#F4F5F7] border border-slate-200 rounded-md">
+        <div className="py-12 text-center bg-[#F4F5F7] border border-slate-200 rounded-md space-y-2">
           <p className="text-sm text-[#475569]">
-            Belum ada berita terbit pada arsip ini.
+            {entityMissing
+              ? 'Arsip atau halaman yang Anda cari tidak ditemukan.'
+              : 'Belum ada berita terbit pada arsip ini.'}
           </p>
+          {entityMissing && (
+            <AppLink href="/" className="inline-block text-xs font-semibold text-[#081B3A] underline">
+              Kembali ke Beranda
+            </AppLink>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

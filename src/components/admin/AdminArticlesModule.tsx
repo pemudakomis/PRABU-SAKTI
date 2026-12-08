@@ -282,6 +282,11 @@ export function AdminArticleEditor({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [revisionsOpen, setRevisionsOpen] = useState(false);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+  const [inlineInsertHandler, setInlineInsertHandler] = useState<
+    ((url: string, alt: string, caption?: string) => void) | null
+  >(null);
+  const [inlineUrlInput, setInlineUrlInput] = useState('');
+  const [inlineAltInput, setInlineAltInput] = useState('');
 
   useEffect(() => {
     const loadMeta = async () => {
@@ -647,6 +652,12 @@ export function AdminArticleEditor({
                 setContentHtml(html);
                 setContentJson(jsonStr);
                 setDirty(true);
+              }}
+              onOpenMediaPicker={(insertFn) => {
+                setInlineInsertHandler(() => insertFn);
+                setInlineUrlInput('');
+                setInlineAltInput('');
+                setMediaPickerOpen(true);
               }}
             />
           </div>
@@ -1090,16 +1101,56 @@ export function AdminArticleEditor({
           <div className="bg-white rounded-md max-w-2xl w-full max-h-[80vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h2 className="font-editorial text-lg font-bold text-[#081B3A]">
-                Pilih Gambar dari Media Library
+                {inlineInsertHandler
+                  ? 'Sisipkan Gambar ke Isi Artikel'
+                  : 'Pilih Gambar dari Media Library'}
               </h2>
               <button
                 type="button"
-                onClick={() => setMediaPickerOpen(false)}
+                onClick={() => {
+                  setInlineInsertHandler(null);
+                  setMediaPickerOpen(false);
+                }}
                 className="px-3 py-1 border border-slate-300 rounded text-xs font-semibold"
               >
                 Tutup
               </button>
             </div>
+            {inlineInsertHandler && (
+              <div className="p-3 bg-[#F4F5F7] border border-slate-200 rounded space-y-2 text-xs">
+                <p className="font-semibold text-[#081B3A]">
+                  Sisipkan lewat URL atau pilih gambar dari Media Library di bawah:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={inlineUrlInput}
+                    onChange={(e) => setInlineUrlInput(e.target.value)}
+                    placeholder="https://... atau /assets/..."
+                    className="sm:col-span-2 px-3 py-1.5 border border-slate-300 rounded bg-white"
+                  />
+                  <input
+                    type="text"
+                    value={inlineAltInput}
+                    onChange={(e) => setInlineAltInput(e.target.value)}
+                    placeholder="Alt text gambar"
+                    className="px-3 py-1.5 border border-slate-300 rounded bg-white"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!inlineUrlInput.trim()) return;
+                    inlineInsertHandler(inlineUrlInput.trim(), inlineAltInput.trim() || 'Foto berita');
+                    setInlineInsertHandler(null);
+                    setMediaPickerOpen(false);
+                  }}
+                  className="px-3 py-1.5 bg-[#081B3A] text-white font-semibold rounded"
+                >
+                  Sisipkan URL Gambar
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
               {mediaList
                 .filter((m) => m.mimeType !== 'application/pdf')
@@ -1108,10 +1159,15 @@ export function AdminArticleEditor({
                     key={m.id}
                     type="button"
                     onClick={() => {
-                      setFeaturedImageUrl(m.url);
-                      setFeaturedImageAlt(m.altText);
-                      if (m.caption) setFeaturedImageCaption(m.caption);
+                      if (inlineInsertHandler) {
+                        inlineInsertHandler(m.url, m.altText, m.caption);
+                      } else {
+                        setFeaturedImageUrl(m.url);
+                        setFeaturedImageAlt(m.altText);
+                        if (m.caption) setFeaturedImageCaption(m.caption);
+                      }
                       setDirty(true);
+                      setInlineInsertHandler(null);
                       setMediaPickerOpen(false);
                     }}
                     className="border border-slate-200 rounded overflow-hidden text-left hover:border-[#081B3A]"

@@ -21,16 +21,18 @@ import {
   Underline as UnderlineIcon,
   Undo2,
 } from 'lucide-react';
-import { isSafeHttpUrl } from '../../lib/editorial';
+import { isSafeEditorImageUrl, isSafeHttpUrl } from '../../lib/editorial';
 
 export function TiptapEditor({
   valueHtml,
   onChange,
   placeholder = 'Tulis isi berita dengan struktur editorial yang jelas...',
+  onOpenMediaPicker,
 }: {
   valueHtml: string;
   onChange: (html: string, jsonString: string) => void;
   placeholder?: string;
+  onOpenMediaPicker?: (insertImage: (url: string, alt: string, caption?: string) => void) => void;
 }) {
   const editor = useEditor({
     extensions: [
@@ -46,6 +48,7 @@ export function TiptapEditor({
         },
       }),
       Image.configure({
+        allowBase64: true,
         HTMLAttributes: {
           class: 'rounded-md my-4',
         },
@@ -74,6 +77,21 @@ export function TiptapEditor({
     );
   }
 
+  const insertSafeImage = (url: string, alt: string, caption?: string) => {
+    const trimmed = url.trim();
+    if (!isSafeEditorImageUrl(trimmed)) return;
+    const safeAlt = alt.trim() || 'Foto berita';
+    editor.chain().focus().setImage({ src: trimmed, alt: safeAlt }).run();
+    if (caption?.trim()) {
+      const escapedCaption = caption
+        .trim()
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      editor.chain().focus().insertContent(`<p><em>${escapedCaption}</em></p>`).run();
+    }
+  };
+
   const handleAddLink = () => {
     const raw = window.prompt('Masukkan URL tautan (https://...):');
     if (!raw) return;
@@ -82,21 +100,15 @@ export function TiptapEditor({
   };
 
   const handleAddImage = () => {
-    const url = window.prompt('Masukkan URL gambar (https://... atau /src/assets/...):');
-    if (!url || !isSafeHttpUrl(url)) return;
+    if (onOpenMediaPicker) {
+      onOpenMediaPicker(insertSafeImage);
+      return;
+    }
+    const url = window.prompt('Masukkan URL gambar (https://..., /assets/..., atau data:image/...):');
+    if (!url || !isSafeEditorImageUrl(url)) return;
     const alt = window.prompt('Masukkan teks alternatif (alt text) gambar:') || 'Foto berita';
     const caption = window.prompt('Masukkan keterangan foto (caption, opsional):') || '';
-    if (caption.trim()) {
-      editor
-        .chain()
-        .focus()
-        .insertContent(
-          `<figure><img src="${url}" alt="${alt.replace(/"/g, '&quot;')}" /><figcaption>${caption.replace(/</g, '&lt;')}</figcaption></figure>`
-        )
-        .run();
-    } else {
-      editor.chain().focus().setImage({ src: url, alt }).run();
-    }
+    insertSafeImage(url, alt, caption);
   };
 
   const ToolbarButton = ({

@@ -125,22 +125,26 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       setErrorMsg(parsed.error.issues[0]?.message || 'Data program tidak valid.');
       return;
     }
-    await saveSocialProgram(
-      {
-        id: editingProgId || `prog-${parsed.data.slug}`,
-        title: parsed.data.title,
-        slug: parsed.data.slug,
-        description: parsed.data.description,
-        active: true,
-      },
-      { uid: user.uid, email: user.email ?? '', role }
-    );
-    setEditingProgId(null);
-    setProgTitle('');
-    setProgSlug('');
-    setProgDesc('');
-    await load();
-    onDatabaseMutated();
+    try {
+      await saveSocialProgram(
+        {
+          id: editingProgId || `prog-${parsed.data.slug}`,
+          title: parsed.data.title,
+          slug: parsed.data.slug,
+          description: parsed.data.description,
+          active: true,
+        },
+        { uid: user.uid, email: user.email ?? '', role }
+      );
+      setEditingProgId(null);
+      setProgTitle('');
+      setProgSlug('');
+      setProgDesc('');
+      await load();
+      onDatabaseMutated();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan program sosial.');
+    }
   };
 
   const handleSaveActivity = async (e: React.FormEvent) => {
@@ -332,13 +336,20 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                           type="button"
                           onClick={async () => {
                             if (!user || !role) return;
-                            await deleteSocialProgram(p.id, p.title, {
-                              uid: user.uid,
-                              email: user.email ?? '',
-                              role,
-                            });
-                            await load();
-                            onDatabaseMutated();
+                            setErrorMsg('');
+                            try {
+                              await deleteSocialProgram(p.id, p.title, {
+                                uid: user.uid,
+                                email: user.email ?? '',
+                                role,
+                              });
+                              await load();
+                              onDatabaseMutated();
+                            } catch (err) {
+                              setErrorMsg(
+                                err instanceof Error ? err.message : 'Gagal menghapus program sosial.'
+                              );
+                            }
                           }}
                           className="text-[#B52335] font-semibold hover:underline"
                         >
@@ -604,13 +615,20 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                     type="button"
                     onClick={async () => {
                       if (!user || !role) return;
-                      await softDeleteSocialActivity(a, {
-                        uid: user.uid,
-                        email: user.email ?? '',
-                        role,
-                      });
-                      await load();
-                      onDatabaseMutated();
+                      setErrorMsg('');
+                      try {
+                        await softDeleteSocialActivity(a, {
+                          uid: user.uid,
+                          email: user.email ?? '',
+                          role,
+                        });
+                        await load();
+                        onDatabaseMutated();
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error ? err.message : 'Gagal menghapus kegiatan sosial.'
+                        );
+                      }
                     }}
                     className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
                   >
@@ -634,6 +652,7 @@ export function AdminAuthorsPage() {
   const [slug, setSlug] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
   const [bio, setBio] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => setAuthors(await fetchAuthors());
   useEffect(() => {
@@ -643,36 +662,47 @@ export function AdminAuthorsPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !role) return;
+    setErrorMsg('');
     const cleanSlug = normalizeSlug(slug || name);
-    await saveAuthor(
-      {
-        id: editingId || `auth-${cleanSlug}`,
-        slug: cleanSlug,
-        name,
-        roleTitle,
-        bio,
-        userUid: user.uid,
-        active: true,
-      },
-      { uid: user.uid, email: user.email ?? '', role }
-    );
-    setEditingId(null);
-    setName('');
-    setSlug('');
-    setRoleTitle('');
-    setBio('');
-    await load();
+    try {
+      await saveAuthor(
+        {
+          id: editingId || `auth-${cleanSlug}`,
+          slug: cleanSlug,
+          name,
+          roleTitle,
+          bio,
+          userUid: user.uid,
+          active: true,
+        },
+        { uid: user.uid, email: user.email ?? '', role }
+      );
+      setEditingId(null);
+      setName('');
+      setSlug('');
+      setRoleTitle('');
+      setBio('');
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan data penulis.');
+    }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <form
-        onSubmit={handleSubmit}
-        className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-xs h-fit"
-      >
-        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
-          {editingId ? 'Edit Penulis' : 'Tambah Penulis'}
-        </h2>
+    <div className="space-y-4">
+      {errorMsg && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-[#B52335]">
+          {errorMsg}
+        </div>
+      )}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handleSubmit}
+          className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-xs h-fit"
+        >
+          <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
+            {editingId ? 'Edit Penulis' : 'Tambah Penulis'}
+          </h2>
         <input
           type="text"
           value={name}
@@ -764,12 +794,19 @@ export function AdminAuthorsPage() {
                       type="button"
                       onClick={async () => {
                         if (!user || !role) return;
-                        await deleteAuthor(a.id, a.name, {
-                          uid: user.uid,
-                          email: user.email ?? '',
-                          role,
-                        });
-                        await load();
+                        setErrorMsg('');
+                        try {
+                          await deleteAuthor(a.id, a.name, {
+                            uid: user.uid,
+                            email: user.email ?? '',
+                            role,
+                          });
+                          await load();
+                        } catch (err) {
+                          setErrorMsg(
+                            err instanceof Error ? err.message : 'Gagal menghapus penulis.'
+                          );
+                        }
                       }}
                       className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
                     >
@@ -783,6 +820,7 @@ export function AdminAuthorsPage() {
         </table>
       </div>
     </div>
+    </div>
   );
 }
 
@@ -793,6 +831,7 @@ export function AdminStaffPage() {
   const [roleTitle, setRoleTitle] = useState('');
   const [division, setDivision] = useState('Meja Redaksi');
   const [orderIndex, setOrderIndex] = useState(1);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => setStaff(await fetchStaffMembers(true));
   useEffect(() => {
@@ -802,31 +841,42 @@ export function AdminStaffPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !role) return;
-    await saveStaffMember(
-      {
-        id: `staff-${Date.now()}`,
-        name,
-        roleTitle,
-        division,
-        orderIndex: Number(orderIndex),
-        active: true,
-      },
-      { uid: user.uid, email: user.email ?? '', role }
-    );
-    setName('');
-    setRoleTitle('');
-    await load();
+    setErrorMsg('');
+    try {
+      await saveStaffMember(
+        {
+          id: `staff-${Date.now()}`,
+          name,
+          roleTitle,
+          division,
+          orderIndex: Number(orderIndex),
+          active: true,
+        },
+        { uid: user.uid, email: user.email ?? '', role }
+      );
+      setName('');
+      setRoleTitle('');
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan personel redaksi.');
+    }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <form
-        onSubmit={handleSubmit}
-        className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-xs h-fit"
-      >
-        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
-          Tambah Personel Susunan Redaksi
-        </h2>
+    <div className="space-y-4">
+      {errorMsg && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-[#B52335]">
+          {errorMsg}
+        </div>
+      )}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handleSubmit}
+          className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-xs h-fit"
+        >
+          <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
+            Tambah Personel Susunan Redaksi
+          </h2>
         <input
           type="text"
           value={name}
@@ -882,12 +932,19 @@ export function AdminStaffPage() {
                     type="button"
                     onClick={async () => {
                       if (!user || !role) return;
-                      await deleteStaffMember(m.id, {
-                        uid: user.uid,
-                        email: user.email ?? '',
-                        role,
-                      });
-                      await load();
+                      setErrorMsg('');
+                      try {
+                        await deleteStaffMember(m.id, {
+                          uid: user.uid,
+                          email: user.email ?? '',
+                          role,
+                        });
+                        await load();
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error ? err.message : 'Gagal menghapus personel redaksi.'
+                        );
+                      }
                     }}
                     className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
                   >
@@ -900,6 +957,7 @@ export function AdminStaffPage() {
         </table>
       </div>
     </div>
+    </div>
   );
 }
 
@@ -911,6 +969,7 @@ export function AdminContentPagesEditor() {
   const [subtitle, setSubtitle] = useState('');
   const [contentHtml, setContentHtml] = useState('<p></p>');
   const [savedMsg, setSavedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     fetchAllContentPages().then((items) => {
@@ -928,6 +987,7 @@ export function AdminContentPagesEditor() {
   const handleSelect = (slug: string) => {
     setSelectedSlug(slug);
     setSavedMsg('');
+    setErrorMsg('');
     const found = pages.find((p) => p.slug === slug);
     if (found) {
       setTitle(found.title);
@@ -939,17 +999,23 @@ export function AdminContentPagesEditor() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !role) return;
-    await saveContentPage(
-      {
-        slug: selectedSlug,
-        title,
-        subtitle,
-        contentHtml,
-      },
-      { uid: user.uid, email: user.email ?? '', role }
-    );
-    setSavedMsg('Halaman statis berhasil diperbarui.');
-    setPages(await fetchAllContentPages());
+    setSavedMsg('');
+    setErrorMsg('');
+    try {
+      await saveContentPage(
+        {
+          slug: selectedSlug,
+          title,
+          subtitle,
+          contentHtml,
+        },
+        { uid: user.uid, email: user.email ?? '', role }
+      );
+      setSavedMsg('Halaman statis berhasil diperbarui.');
+      setPages(await fetchAllContentPages());
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan perubahan halaman.');
+    }
   };
 
   return (
@@ -971,6 +1037,11 @@ export function AdminContentPagesEditor() {
         ))}
       </div>
 
+      {errorMsg && (
+        <p role="alert" className="text-xs text-[#B52335] bg-red-50 border border-red-200 p-2.5 rounded">
+          {errorMsg}
+        </p>
+      )}
       {savedMsg && (
         <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 p-2.5 rounded">
           {savedMsg}
@@ -1549,12 +1620,16 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
       setErrorMsg(parsed.error.issues[0]?.message || 'Periksa kembali isian pengaturan situs.');
       return;
     }
-    await saveSiteSettings(
-      { id: 'global', ...parsed.data },
-      { uid: user.uid, email: user.email ?? '', role }
-    );
-    setSavedMsg('Pengaturan global berhasil disimpan.');
-    onDatabaseMutated();
+    try {
+      await saveSiteSettings(
+        { id: 'global', ...parsed.data },
+        { uid: user.uid, email: user.email ?? '', role }
+      );
+      setSavedMsg('Pengaturan global berhasil disimpan.');
+      onDatabaseMutated();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan situs.');
+    }
   };
 
   return (

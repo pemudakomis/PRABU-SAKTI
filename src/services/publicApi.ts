@@ -264,17 +264,28 @@ export async function fetchPublicPublishedArticles(): Promise<{
   items: Article[];
   isFallback: boolean;
 }> {
-  const docs = await runPublicQuery({
-    from: [{ collectionId: 'articles' }],
-    where: {
-      fieldFilter: {
-        field: { fieldPath: 'status' },
-        op: 'EQUAL',
-        value: { stringValue: 'PUBLISHED' },
-      },
+  const baseWhere = {
+    fieldFilter: {
+      field: { fieldPath: 'status' },
+      op: 'EQUAL',
+      value: { stringValue: 'PUBLISHED' },
     },
-    limit: 100,
-  });
+  };
+  let docs: Array<{ id: string; data: Record<string, unknown> }>;
+  try {
+    docs = await runPublicQuery({
+      from: [{ collectionId: 'articles' }],
+      where: baseWhere,
+      orderBy: [{ field: { fieldPath: 'publishedAt' }, direction: 'DESCENDING' }],
+      limit: 200,
+    });
+  } catch {
+    docs = await runPublicQuery({
+      from: [{ collectionId: 'articles' }],
+      where: baseWhere,
+      limit: 200,
+    });
+  }
   if (docs.length === 0) {
     return { items: [], isFallback: false };
   }
@@ -340,10 +351,19 @@ export async function fetchPublicArticleBySlug(
 export async function fetchPublicArticleViewTotals(): Promise<Map<string, number>> {
   const totals = new Map<string, number>();
   try {
-    const docs = await runPublicQuery({
-      from: [{ collectionId: 'articleViewDaily' }],
-      limit: 300,
-    });
+    let docs: Array<{ id: string; data: Record<string, unknown> }>;
+    try {
+      docs = await runPublicQuery({
+        from: [{ collectionId: 'articleViewDaily' }],
+        orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
+        limit: 500,
+      });
+    } catch {
+      docs = await runPublicQuery({
+        from: [{ collectionId: 'articleViewDaily' }],
+        limit: 500,
+      });
+    }
     for (const { data } of docs) {
       const articleId = String(data.articleId ?? '');
       const count = Number(data.count ?? 0);

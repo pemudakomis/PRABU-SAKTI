@@ -1062,7 +1062,22 @@ export async function deleteTagById(
   actor: { uid: string; email: string; role: StaffRole }
 ): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'tags', tagId));
+    const tagRef = doc(db, 'tags', tagId);
+    const tagSnap = await getDoc(tagRef);
+    const tagSlug = tagSnap.exists() ? String(tagSnap.data()?.slug ?? '') : '';
+    if (tagSlug) {
+      const usedSnap = await getDocs(
+        query(collection(db, 'articles'), where('tagSlugs', 'array-contains', tagSlug), limit(25))
+      );
+      const hasActiveUsage = usedSnap.docs.some((d) => !d.data().deletedAt);
+      if (hasActiveUsage) {
+        throw new Error(
+          'Tag masih digunakan oleh artikel aktif. Lepaskan tag dari artikel terkait terlebih dahulu.'
+        );
+      }
+    }
+
+    await deleteDoc(tagRef);
     await recordAuditLog({
       actorUid: actor.uid,
       actorEmail: actor.email,
@@ -1073,6 +1088,9 @@ export async function deleteTagById(
       summary: `Hapus tag ${tagId}`,
     });
   } catch (error) {
+    if (error instanceof Error && error.message.includes('masih digunakan')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.DELETE, `tags/${tagId}`);
   }
 }
@@ -1165,6 +1183,16 @@ export async function deleteSocialProgram(
   actor: { uid: string; email: string; role: StaffRole }
 ): Promise<void> {
   try {
+    const usedSnap = await getDocs(
+      query(collection(db, 'socialActivities'), where('programId', '==', programId), limit(25))
+    );
+    const hasActiveUsage = usedSnap.docs.some((d) => !d.data().deletedAt);
+    if (hasActiveUsage) {
+      throw new Error(
+        'Program sosial masih digunakan oleh kegiatan sosial aktif. Hapus atau pindahkan kegiatan terkait terlebih dahulu.'
+      );
+    }
+
     await deleteDoc(doc(db, 'socialPrograms', programId));
     await recordAuditLog({
       actorUid: actor.uid,
@@ -1176,6 +1204,9 @@ export async function deleteSocialProgram(
       summary: `Hapus program sosial: ${title}`,
     });
   } catch (error) {
+    if (error instanceof Error && error.message.includes('masih digunakan')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.DELETE, `socialPrograms/${programId}`);
   }
 }
@@ -1397,6 +1428,16 @@ export async function deleteAuthor(
   actor: { uid: string; email: string; role: StaffRole }
 ): Promise<void> {
   try {
+    const usedSnap = await getDocs(
+      query(collection(db, 'articles'), where('authorId', '==', authorId), limit(25))
+    );
+    const hasActiveUsage = usedSnap.docs.some((d) => !d.data().deletedAt);
+    if (hasActiveUsage) {
+      throw new Error(
+        'Penulis masih digunakan oleh artikel aktif. Pindahkan penulis pada artikel terkait terlebih dahulu.'
+      );
+    }
+
     await deleteDoc(doc(db, 'authors', authorId));
     await recordAuditLog({
       actorUid: actor.uid,
@@ -1408,6 +1449,9 @@ export async function deleteAuthor(
       summary: `Hapus penulis: ${name}`,
     });
   } catch (error) {
+    if (error instanceof Error && error.message.includes('masih digunakan')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.DELETE, `authors/${authorId}`);
   }
 }
