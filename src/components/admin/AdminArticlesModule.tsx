@@ -144,7 +144,7 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
             </AppLink>
           </div>
         ) : (
-          <table className="w-full text-left text-xs">
+          <table className="w-full min-w-[640px] text-left text-xs">
             <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase tracking-wider text-[#64748B]">
               <tr>
                 <th className="px-4 py-3">Judul</th>
@@ -178,7 +178,7 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
                   <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
                     <AppLink
                       href={`/admin/edit/${art.id}`}
-                      className="px-2.5 py-1 border border-slate-300 rounded text-[#081B3A] font-semibold hover:bg-slate-100"
+                      className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 border border-slate-300 rounded text-[#081B3A] font-semibold hover:bg-slate-100"
                     >
                       Edit
                     </AppLink>
@@ -187,7 +187,7 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
                         type="button"
                         onClick={() => setConfirmDelete(art)}
                         aria-label={`Hapus ${art.title}`}
-                        className="p-1.5 text-[#B52335] hover:bg-red-50 rounded align-middle"
+                        className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 p-2 sm:p-1.5 text-[#B52335] hover:bg-red-50 rounded align-middle"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

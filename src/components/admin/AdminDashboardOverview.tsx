@@ -162,7 +162,7 @@ export function AdminDashboardOverview({ onDatabaseMutated }: { onDatabaseMutate
           <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
             Statistik Kunjungan &amp; Integrasi SEO
           </h2>
-          <div className="grid grid-cols-2 gap-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="p-3 bg-[#F4F5F7] rounded border border-slate-200">
               <p className="text-[#64748B] mb-1">Pembacaan Tercatat (ArticleView)</p>
               <p className="font-mono-tabular text-lg font-bold text-[#081B3A]">

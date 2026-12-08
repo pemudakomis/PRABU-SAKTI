@@ -66,7 +66,7 @@ export function PublicLayout({
   const todayWib = formatWibDate(new Date());
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#172033]">
+    <div className="min-h-dvh flex flex-col bg-white text-[#172033]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-[#081B3A] focus:text-white focus:px-4 focus:py-2 focus:rounded"
@@ -76,7 +76,7 @@ export function PublicLayout({
 
       {/* Quiet Editorial Top Strip (non-sticky to preserve mobile viewport) */}
       <div className="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto prabu-safe-x py-2 flex items-center justify-between gap-4">
           <p className="truncate">{siteSettings.tagline}</p>
           <time className="font-mono-tabular whitespace-nowrap shrink-0 hidden sm:inline">
             {todayWib}
@@ -86,7 +86,7 @@ export function PublicLayout({
 
       {/* Main Sticky Header */}
       <header className="sticky top-0 z-40 bg-[#081B3A] text-white border-b border-[#C8A45D]/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto prabu-safe-x h-16 flex items-center justify-between gap-4">
           {/* Zone 1: Brand Wordmark + Official Badge */}
           <AppLink href="/" ariaLabel="Beranda PRABU SAKTI" className="focus-visible:outline-2 focus-visible:outline-[#C8A45D] rounded">
             <BrandLogo variant="header" />
@@ -180,7 +180,7 @@ export function PublicLayout({
               onClick={() => setSearchOpen((v) => !v)}
               aria-label="Cari berita"
               aria-expanded={searchOpen}
-              className="h-10 w-10 inline-flex items-center justify-center rounded border border-white/15 text-slate-100 hover:border-[#C8A45D] hover:text-[#C8A45D] transition-colors"
+              className="h-11 w-11 sm:h-10 sm:w-10 inline-flex items-center justify-center rounded border border-white/15 text-slate-100 hover:border-[#C8A45D] hover:text-[#C8A45D] transition-colors"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -190,7 +190,7 @@ export function PublicLayout({
               onClick={() => setMobileOpen((v) => !v)}
               aria-label={mobileOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
               aria-expanded={mobileOpen}
-              className="lg:hidden h-10 w-10 inline-flex items-center justify-center rounded border border-white/15 text-slate-100 hover:border-[#C8A45D]"
+              className="lg:hidden h-11 w-11 inline-flex items-center justify-center rounded border border-white/15 text-slate-100 hover:border-[#C8A45D]"
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -202,7 +202,7 @@ export function PublicLayout({
           <div className="border-t border-white/10 bg-[#05132B]">
             <form
               onSubmit={handleSearchSubmit}
-              className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-2"
+              className="max-w-7xl mx-auto prabu-safe-x py-3 flex items-center gap-2"
             >
               <label htmlFor="header-search-input" className="sr-only">
                 Kata kunci pencarian berita
@@ -214,7 +214,7 @@ export function PublicLayout({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari berita, topik, atau wilayah..."
                 autoFocus
-                className="flex-1 bg-white text-[#172033] text-sm px-3.5 py-2 rounded border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#C8A45D]"
+                className="flex-1 bg-white text-[#172033] text-base sm:text-sm px-3.5 py-2 rounded border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#C8A45D]"
               />
               <button
                 type="submit"
@@ -279,7 +279,7 @@ export function PublicLayout({
 
       {/* Institutional Navy Footer */}
       <footer className="bg-[#081B3A] text-slate-200 border-t-2 border-[#C8A45D] mt-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+        <div className="max-w-7xl mx-auto prabu-safe-x py-12">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-10 border-b border-white/10">
             <div className="md:col-span-5 space-y-4">
               <div className="flex items-center gap-4">

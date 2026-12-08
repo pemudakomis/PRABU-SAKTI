@@ -101,8 +101,8 @@ export function StaticContentPage({
           <h2 className="font-editorial text-2xl font-bold text-[#081B3A] mb-4">
             Daftar Pengelola Redaksi
           </h2>
-          <div className="border border-slate-200 rounded-md overflow-hidden">
-            <table className="w-full text-left text-sm">
+          <div className="border border-slate-200 rounded-md overflow-x-auto">
+            <table className="w-full min-w-[480px] text-left text-sm">
               <thead className="bg-[#F4F5F7] border-b border-slate-200 text-xs uppercase tracking-wider text-[#475569]">
                 <tr>
                   <th className="px-4 py-3">Nama</th>
@@ -268,7 +268,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                 />
               </div>
 
@@ -282,7 +282,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                 />
               </div>
 
@@ -297,7 +297,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
                   placeholder="Contoh: Permohonan Hak Jawab / Informasi Kegiatan"
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                 />
               </div>
 
@@ -311,7 +311,7 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
                   required
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
                 />
               </div>
 

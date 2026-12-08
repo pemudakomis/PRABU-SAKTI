@@ -157,7 +157,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
               className="w-full px-3 py-2 border border-slate-300 rounded"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
             <div>
               <label htmlFor="cat-order" className="block font-semibold mb-1">
                 Urutan Menu
@@ -170,7 +170,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
                 className="w-full px-3 py-2 border border-slate-300 rounded font-mono-tabular"
               />
             </div>
-            <label className="flex items-center gap-2 pt-4">
+            <label className="flex items-center gap-2 sm:pt-4">
               <input
                 type="checkbox"
                 checked={inMoreMenu}
@@ -204,8 +204,8 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
         </form>
       </div>
 
-      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-hidden">
-        <table className="w-full text-left text-xs">
+      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-x-auto">
+        <table className="w-full min-w-[540px] text-left text-xs">
           <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
             <tr>
               <th className="px-4 py-3">Urutan</th>
@@ -234,7 +234,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
                       setMenuOrder(cat.menuOrder);
                       setInMoreMenu(cat.inMoreMenu);
                     }}
-                    className="text-[#081B3A] font-semibold hover:underline"
+                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#081B3A] font-semibold hover:bg-slate-100 hover:underline"
                   >
                     Edit
                   </button>
@@ -245,7 +245,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
                       const alt = categories.find((c) => c.id !== cat.id);
                       setTargetReassignId(alt?.id || '');
                     }}
-                    className="text-[#B52335] font-semibold hover:underline"
+                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
                   >
                     Hapus
                   </button>
@@ -394,8 +394,8 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
         </form>
       </div>
 
-      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-hidden">
-        <table className="w-full text-left text-xs">
+      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-x-auto">
+        <table className="w-full min-w-[460px] text-left text-xs">
           <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
             <tr>
               <th className="px-4 py-3">Tag</th>
@@ -421,7 +421,7 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
                       await load();
                       onDatabaseMutated();
                     }}
-                    className="text-[#B52335] font-semibold hover:underline"
+                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
                   >
                     Hapus
                   </button>
@@ -765,7 +765,7 @@ export function AdminMediaLibraryPage() {
       </div>
 
       <div className="bg-white border border-slate-200 rounded-md p-5 space-y-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <h3 className="font-sans-ui text-sm font-bold text-[#081B3A]">
             Koleksi Media ({filtered.length})
           </h3>
@@ -774,7 +774,7 @@ export function AdminMediaLibraryPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari media..."
-            className="px-3 py-1.5 border border-slate-300 rounded text-xs w-56"
+            className="px-3 py-1.5 border border-slate-300 rounded text-xs w-full sm:w-56"
           />
         </div>
 
@@ -822,7 +822,7 @@ export function AdminMediaLibraryPage() {
                         });
                         await load();
                       }}
-                      className="text-xs text-[#B52335] inline-flex items-center gap-1 hover:underline"
+                      className="min-h-[36px] sm:min-h-0 px-2 py-1.5 sm:px-0 sm:py-0 text-xs text-[#B52335] inline-flex items-center gap-1 hover:underline"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Hapus</span>

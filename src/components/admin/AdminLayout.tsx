@@ -63,7 +63,7 @@ export function AdminLayout({
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center text-sm text-[#64748B]">
+      <div className="min-h-dvh bg-[#F4F5F7] flex items-center justify-center text-sm text-[#64748B]">
         Memeriksa sesi autentikasi...
       </div>
     );
@@ -170,7 +170,7 @@ export function AdminLayout({
           type="button"
           onClick={() => setSidebarOpen(false)}
           aria-label="Tutup menu admin"
-          className="lg:hidden p-1.5 text-slate-300 hover:text-white"
+          className="lg:hidden h-11 w-11 inline-flex items-center justify-center rounded text-slate-300 hover:text-white"
         >
           <X className="h-5 w-5" />
         </button>
@@ -223,9 +223,9 @@ export function AdminLayout({
   );
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] flex">
+    <div className="min-h-dvh bg-[#F4F5F7] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh">
         {sidebarContent}
       </aside>
 
@@ -251,7 +251,7 @@ export function AdminLayout({
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Buka navigasi admin"
-              className="lg:hidden p-2 -ml-2 rounded text-[#081B3A] hover:bg-slate-100"
+              className="lg:hidden h-11 w-11 -ml-2 inline-flex items-center justify-center rounded text-[#081B3A] hover:bg-slate-100"
             >
               <Menu className="h-5 w-5" />
             </button>
