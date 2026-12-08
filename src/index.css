@@ -166,7 +166,8 @@
 .prabu-ticker-track {
   display: flex;
   width: max-content;
-  animation: prabu-ticker-scroll 36s linear infinite;
+  will-change: transform;
+  animation: prabu-ticker-scroll 32s linear infinite;
 }
 
 .prabu-ticker-wrapper:hover .prabu-ticker-track,

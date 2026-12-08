@@ -700,130 +700,120 @@ export async function saveArticle(params: {
     }
   }
 
+  let op = 'init';
+  let prevPublishedSlug: string | null = null;
   try {
     const articleRef = doc(db, 'articles', id);
+    const editableFields = {
+      title: trimmedTitle,
+      slug: cleanSlug,
+      subtitle: trimmedSubtitle,
+      excerpt: trimmedExcerpt,
+      contentHtml: cleanHtml,
+      contentJson: safeContentJson,
+      categoryId: params.input.categoryId,
+      categorySlug: params.input.categorySlug,
+      categoryName: params.input.categoryName,
+      tagSlugs: boundedTagSlugs,
+      tagNames: boundedTagNames,
+      authorId: params.input.authorId,
+      authorName: params.input.authorName,
+      authorSlug: params.input.authorSlug,
+      featuredImageUrl: trimmedFeaturedImageUrl,
+      featuredImageAlt: trimmedFeaturedImageAlt,
+      featuredImageCaption: trimmedFeaturedImageCaption,
+      sourceAttribution: trimmedSourceAttribution,
+      seoTitle: trimmedSeoTitle,
+      seoDescription: trimmedSeoDescription,
+      focusKeyword: trimmedFocusKeyword,
+      canonicalUrl: trimmedCanonicalUrl,
+      ogImageUrl: trimmedOgImageUrl,
+      contentOrigin: params.input.contentOrigin,
+      status: params.input.status,
+      isBreaking: params.input.isBreaking,
+      breakingUntil: safeBreakingUntil,
+      isFeatured: params.input.isFeatured,
+      isHeadline: params.input.isHeadline,
+      isSample: false,
+      readingTimeMinutes,
+      scheduledAt: safeScheduledAt,
+      deletedAt: null,
+    };
+
     if (!params.articleId) {
+      op = 'setDoc-create';
       const publishedAtValue =
         params.input.status === 'PUBLISHED' ? serverTimestamp() : null;
       await setDoc(articleRef, {
         id,
-        title: trimmedTitle,
-        slug: cleanSlug,
-        subtitle: trimmedSubtitle,
-        excerpt: trimmedExcerpt,
-        contentHtml: cleanHtml,
-        contentJson: safeContentJson,
-        categoryId: params.input.categoryId,
-        categorySlug: params.input.categorySlug,
-        categoryName: params.input.categoryName,
-        tagSlugs: boundedTagSlugs,
-        tagNames: boundedTagNames,
-        authorId: params.input.authorId,
+        ...editableFields,
         authorUid: params.input.authorUid,
-        authorName: params.input.authorName,
-        authorSlug: params.input.authorSlug,
-        featuredImageUrl: trimmedFeaturedImageUrl,
-        featuredImageAlt: trimmedFeaturedImageAlt,
-        featuredImageCaption: trimmedFeaturedImageCaption,
-        sourceAttribution: trimmedSourceAttribution,
-        seoTitle: trimmedSeoTitle,
-        seoDescription: trimmedSeoDescription,
-        focusKeyword: trimmedFocusKeyword,
-        canonicalUrl: trimmedCanonicalUrl,
-        ogImageUrl: trimmedOgImageUrl,
-        contentOrigin: params.input.contentOrigin,
-        status: params.input.status,
-        isBreaking: params.input.isBreaking,
-        breakingUntil: safeBreakingUntil,
-        isFeatured: params.input.isFeatured,
-        isHeadline: params.input.isHeadline,
-        isSample: false,
-        readingTimeMinutes,
         publishedAt: publishedAtValue,
-        scheduledAt: safeScheduledAt,
-        deletedAt: null,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
-      await runTransaction(db, async (tx) => {
-        const prevSnap = await tx.get(articleRef);
-        const prevData = prevSnap.exists() ? prevSnap.data() : null;
+      op = 'getDoc-existing';
+      const prevSnap = await getDoc(articleRef);
+      const prevData = prevSnap.exists() ? prevSnap.data() : null;
 
-        // Auto 301 redirect when published article slug changes
+      if (prevData) {
         if (
-          prevData &&
           prevData.status === 'PUBLISHED' &&
           prevData.slug &&
           String(prevData.slug) !== cleanSlug
         ) {
-          const oldSlug = String(prevData.slug);
-          if (!detectRedirectLoop(existingRedirects, oldSlug, cleanSlug)) {
-            const redirId = `red-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-            tx.set(doc(db, 'redirects', redirId), {
-              id: redirId,
-              fromSlug: oldSlug,
-              toSlug: cleanSlug,
-              statusCode: 301,
-              active: true,
-              createdAt: serverTimestamp(),
-            });
-          }
+          prevPublishedSlug = String(prevData.slug);
         }
 
         const publishedAtValue =
           params.input.status === 'PUBLISHED'
-            ? prevData?.publishedAt || serverTimestamp()
-            : prevData?.publishedAt || null;
+            ? prevData.publishedAt || serverTimestamp()
+            : prevData.publishedAt || null;
 
-        const payload = {
-          id,
-          title: trimmedTitle,
-          slug: cleanSlug,
-          subtitle: trimmedSubtitle,
-          excerpt: trimmedExcerpt,
-          contentHtml: cleanHtml,
-          contentJson: safeContentJson,
-          categoryId: params.input.categoryId,
-          categorySlug: params.input.categorySlug,
-          categoryName: params.input.categoryName,
-          tagSlugs: boundedTagSlugs,
-          tagNames: boundedTagNames,
-          authorId: params.input.authorId,
-          authorUid: prevData ? String(prevData.authorUid) : params.input.authorUid,
-          authorName: params.input.authorName,
-          authorSlug: params.input.authorSlug,
-          featuredImageUrl: trimmedFeaturedImageUrl,
-          featuredImageAlt: trimmedFeaturedImageAlt,
-          featuredImageCaption: trimmedFeaturedImageCaption,
-          sourceAttribution: trimmedSourceAttribution,
-          seoTitle: trimmedSeoTitle,
-          seoDescription: trimmedSeoDescription,
-          focusKeyword: trimmedFocusKeyword,
-          canonicalUrl: trimmedCanonicalUrl,
-          ogImageUrl: trimmedOgImageUrl,
-          contentOrigin: params.input.contentOrigin,
-          status: params.input.status,
-          isBreaking: params.input.isBreaking,
-          breakingUntil: safeBreakingUntil,
-          isFeatured: params.input.isFeatured,
-          isHeadline: params.input.isHeadline,
-          isSample: false,
-          readingTimeMinutes,
+        op = 'updateDoc';
+        await updateDoc(articleRef, {
+          ...editableFields,
+          authorUid: prevData.authorUid
+            ? String(prevData.authorUid)
+            : params.input.authorUid,
           publishedAt: publishedAtValue,
-          scheduledAt: safeScheduledAt,
-          deletedAt: null,
-          createdAt: prevData ? prevData.createdAt : serverTimestamp(),
           updatedAt: serverTimestamp(),
-        };
-
-        tx.set(articleRef, payload);
-      });
+        });
+      } else {
+        op = 'setDoc-fallback';
+        const publishedAtValue =
+          params.input.status === 'PUBLISHED' ? serverTimestamp() : null;
+        await setDoc(articleRef, {
+          id,
+          ...editableFields,
+          authorUid: params.input.authorUid,
+          publishedAt: publishedAtValue,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
   } catch (error) {
     const rawMsg = error instanceof Error ? error.message : String(error);
-    const diag = `[id=${id}, slugLen=${cleanSlug.length}, titleLen=${trimmedTitle.length}, excerptLen=${trimmedExcerpt.length}, htmlLen=${cleanHtml.length}, jsonLen=${safeContentJson?.length ?? 0}, imgLen=${trimmedFeaturedImageUrl?.length ?? 0}, captionLen=${trimmedFeaturedImageCaption?.length ?? 0}, catId=${params.input.categoryId}, catSlug=${params.input.categorySlug}, authId=${params.input.authorId}, authUid=${params.input.authorUid}, authSlug=${params.input.authorSlug}, tags=${boundedTagSlugs.length}, status=${params.input.status}]`;
+    const diag = `[op=${op}, id=${id}, slugLen=${cleanSlug.length}, titleLen=${trimmedTitle.length}, excerptLen=${trimmedExcerpt.length}, htmlLen=${cleanHtml.length}, jsonLen=${safeContentJson?.length ?? 0}, imgLen=${trimmedFeaturedImageUrl?.length ?? 0}, altLen=${trimmedFeaturedImageAlt?.length ?? 0}, captionLen=${trimmedFeaturedImageCaption?.length ?? 0}, sourceLen=${trimmedSourceAttribution?.length ?? 0}, seoLen=${trimmedSeoTitle?.length ?? 0}/${trimmedSeoDescription?.length ?? 0}/${trimmedFocusKeyword?.length ?? 0}/${trimmedCanonicalUrl?.length ?? 0}, catId=${params.input.categoryId}, catSlug=${params.input.categorySlug}, authId=${params.input.authorId}, authUid=${params.input.authorUid}, authSlug=${params.input.authorSlug}, tags=${boundedTagSlugs.length}, breaking=${Boolean(safeBreakingUntil)}, sched=${Boolean(safeScheduledAt)}, status=${params.input.status}]`;
     handleFirestoreError(new Error(`${rawMsg} ${diag}`), OperationType.WRITE, `articles/${id}`);
+  }
+
+  if (prevPublishedSlug && !detectRedirectLoop(existingRedirects, prevPublishedSlug, cleanSlug)) {
+    const redirId = `red-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    try {
+      await setDoc(doc(db, 'redirects', redirId), {
+        id: redirId,
+        fromSlug: prevPublishedSlug,
+        toSlug: cleanSlug,
+        statusCode: 301,
+        active: true,
+        createdAt: serverTimestamp(),
+      });
+    } catch (redirError) {
+      console.warn(`Redirect rule write skipped (${redirId}):`, redirError);
+    }
   }
 
   const revId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

@@ -61,6 +61,17 @@ export function selectTickerArticles<
   return [...breaking, ...regular].slice(0, maxItems);
 }
 
+export function buildTickerTrackItems<T>(items: T[], minItemsPerHalf: number = 4): T[] {
+  if (!items.length) return [];
+  const safeMin = Math.max(1, Math.floor(minItemsPerHalf));
+  if (items.length >= safeMin) return items;
+  const repeated: T[] = [];
+  while (repeated.length < safeMin) {
+    repeated.push(...items);
+  }
+  return repeated;
+}
+
 export function formatWibDate(
   dateInput: Date | string | null | undefined,
   options?: { includeTime?: boolean; short?: boolean }

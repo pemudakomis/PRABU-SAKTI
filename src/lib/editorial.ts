@@ -1,6 +1,7 @@
 import sanitizeHtml from 'sanitize-html';
 import type { StaffRole } from '../types/editorial';
 import {
+  buildTickerTrackItems,
   computeScaledImageDimensions,
   estimateDataUrlBytes,
   estimateReadingTimeMinutes,
@@ -19,6 +20,7 @@ import {
 } from './editorialLite';
 
 export {
+  buildTickerTrackItems,
   computeScaledImageDimensions,
   estimateDataUrlBytes,
   estimateReadingTimeMinutes,

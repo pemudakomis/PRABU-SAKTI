@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildTickerTrackItems,
   canPerformAction,
   computeScaledImageDimensions,
   detectRedirectLoop,
@@ -129,6 +130,22 @@ test('selectTickerArticles automatically includes latest articles and prioritize
   assert.deepEqual(
     selected.map((x) => x.id),
     ['a3', 'a1', 'a2']
+  );
+
+  assert.deepEqual(buildTickerTrackItems([]), []);
+  assert.deepEqual(
+    buildTickerTrackItems([{ id: 'only' }], 4).map((x) => x.id),
+    ['only', 'only', 'only', 'only']
+  );
+  assert.deepEqual(
+    buildTickerTrackItems([{ id: 'a' }, { id: 'b' }], 4).map((x) => x.id),
+    ['a', 'b', 'a', 'b']
+  );
+  assert.deepEqual(
+    buildTickerTrackItems([{ id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }, { id: '5' }], 4).map(
+      (x) => x.id
+    ),
+    ['1', '2', '3', '4', '5']
   );
 });
 
