@@ -26,6 +26,7 @@ import {
 import {
   deleteAuthor,
   deleteRedirectRule,
+  deleteRoleAssignment,
   deleteSocialProgram,
   deleteStaffMember,
   fetchAdminSocialActivities,
@@ -71,6 +72,8 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
   const [programsIsFallback, setProgramsIsFallback] = useState(false);
   const [activities, setActivities] = useState<SocialActivity[]>([]);
   const [errorMsg, setErrorMsg] = useState('');
+  const [submittingProg, setSubmittingProg] = useState(false);
+  const [submittingAct, setSubmittingAct] = useState(false);
 
   // Program form
   const [editingProgId, setEditingProgId] = useState<string | null>(null);
@@ -113,7 +116,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
 
   const handleSaveProgram = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submittingProg) return;
     setErrorMsg('');
     const parsed = socialProgramFormSchema.safeParse({
       title: progTitle,
@@ -125,6 +128,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       setErrorMsg(parsed.error.issues[0]?.message || 'Data program tidak valid.');
       return;
     }
+    setSubmittingProg(true);
     try {
       await saveSocialProgram(
         {
@@ -144,12 +148,14 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       onDatabaseMutated();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan program sosial.');
+    } finally {
+      setSubmittingProg(false);
     }
   };
 
   const handleSaveActivity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submittingAct) return;
     setErrorMsg('');
 
     if (actStatus === 'PUBLISHED' && !actConsentConfirmed) {
@@ -188,6 +194,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       return;
     }
 
+    setSubmittingAct(true);
     try {
       if (programsIsFallback) {
         await saveSocialProgram(
@@ -242,6 +249,8 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       onDatabaseMutated();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan kegiatan sosial.');
+    } finally {
+      setSubmittingAct(false);
     }
   };
 
@@ -290,9 +299,10 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded"
+                disabled={submittingProg}
+                className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
               >
-                {editingProgId ? 'Perbarui Program' : 'Simpan Program'}
+                {submittingProg ? 'Menyimpan...' : editingProgId ? 'Perbarui Program' : 'Simpan Program'}
               </button>
               {editingProgId && (
                 <button
@@ -522,9 +532,14 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded"
+                disabled={submittingAct}
+                className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
               >
-                {editingActId ? 'Perbarui Kegiatan Sosial' : 'Simpan Kegiatan Sosial'}
+                {submittingAct
+                  ? 'Menyimpan...'
+                  : editingActId
+                    ? 'Perbarui Kegiatan Sosial'
+                    : 'Simpan Kegiatan Sosial'}
               </button>
               {editingActId && (
                 <button
@@ -652,6 +667,7 @@ export function AdminAuthorsPage() {
   const [slug, setSlug] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
   const [bio, setBio] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => setAuthors(await fetchAuthors());
@@ -661,9 +677,10 @@ export function AdminAuthorsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submitting) return;
     setErrorMsg('');
     const cleanSlug = normalizeSlug(slug || name);
+    setSubmitting(true);
     try {
       await saveAuthor(
         {
@@ -685,6 +702,8 @@ export function AdminAuthorsPage() {
       await load();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan data penulis.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -738,8 +757,12 @@ export function AdminAuthorsPage() {
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
         <div className="flex gap-2">
-          <button type="submit" className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded">
-            {editingId ? 'Perbarui Penulis' : 'Simpan Penulis'}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
+          >
+            {submitting ? 'Menyimpan...' : editingId ? 'Perbarui Penulis' : 'Simpan Penulis'}
           </button>
           {editingId && (
             <button
@@ -827,10 +850,12 @@ export function AdminAuthorsPage() {
 export function AdminStaffPage() {
   const { user, role } = useAuth();
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
   const [division, setDivision] = useState('Meja Redaksi');
   const [orderIndex, setOrderIndex] = useState(1);
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => setStaff(await fetchStaffMembers(true));
@@ -840,12 +865,13 @@ export function AdminStaffPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submitting) return;
     setErrorMsg('');
+    setSubmitting(true);
     try {
       await saveStaffMember(
         {
-          id: `staff-${Date.now()}`,
+          id: editingId || `staff-${Date.now()}`,
           name,
           roleTitle,
           division,
@@ -854,11 +880,16 @@ export function AdminStaffPage() {
         },
         { uid: user.uid, email: user.email ?? '', role }
       );
+      setEditingId(null);
       setName('');
       setRoleTitle('');
+      setDivision('Meja Redaksi');
+      setOrderIndex(staff.length + 1);
       await load();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan personel redaksi.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -875,7 +906,7 @@ export function AdminStaffPage() {
           className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-xs h-fit"
         >
           <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
-            Tambah Personel Susunan Redaksi
+            {editingId ? 'Edit Personel Redaksi' : 'Tambah Personel Susunan Redaksi'}
           </h2>
         <input
           type="text"
@@ -908,9 +939,30 @@ export function AdminStaffPage() {
           placeholder="Urutan tampil"
           className="w-full px-3 py-2 border border-slate-300 rounded font-mono-tabular"
         />
-        <button type="submit" className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded">
-          Simpan Personel
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
+          >
+            {submitting ? 'Menyimpan...' : editingId ? 'Perbarui Personel' : 'Simpan Personel'}
+          </button>
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setName('');
+                setRoleTitle('');
+                setDivision('Meja Redaksi');
+                setOrderIndex(staff.length + 1);
+              }}
+              className="px-3 py-2 border border-slate-300 rounded"
+            >
+              Batal
+            </button>
+          )}
+        </div>
       </form>
 
       <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-x-auto">
@@ -927,7 +979,21 @@ export function AdminStaffPage() {
               <tr key={m.id}>
                 <td className="px-4 py-3 font-semibold text-[#081B3A]">{m.name}</td>
                 <td className="px-4 py-3">{m.roleTitle} ({m.division})</td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(m.id);
+                      setName(m.name);
+                      setRoleTitle(m.roleTitle);
+                      setDivision(m.division);
+                      setOrderIndex(m.orderIndex);
+                      setErrorMsg('');
+                    }}
+                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#081B3A] font-semibold hover:bg-slate-100 hover:underline"
+                  >
+                    Edit
+                  </button>
                   <button
                     type="button"
                     onClick={async () => {
@@ -939,6 +1005,12 @@ export function AdminStaffPage() {
                           email: user.email ?? '',
                           role,
                         });
+                        if (editingId === m.id) {
+                          setEditingId(null);
+                          setName('');
+                          setRoleTitle('');
+                          setDivision('Meja Redaksi');
+                        }
                         await load();
                       } catch (err) {
                         setErrorMsg(
@@ -969,6 +1041,7 @@ export function AdminContentPagesEditor() {
   const [subtitle, setSubtitle] = useState('');
   const [contentHtml, setContentHtml] = useState('<p></p>');
   const [savedMsg, setSavedMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -998,9 +1071,10 @@ export function AdminContentPagesEditor() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submitting) return;
     setSavedMsg('');
     setErrorMsg('');
+    setSubmitting(true);
     try {
       await saveContentPage(
         {
@@ -1015,6 +1089,8 @@ export function AdminContentPagesEditor() {
       setPages(await fetchAllContentPages());
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan perubahan halaman.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1065,8 +1141,12 @@ export function AdminContentPagesEditor() {
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
         <TiptapEditor valueHtml={contentHtml} onChange={(html) => setContentHtml(html)} />
-        <button type="submit" className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded">
-          Simpan Perubahan Halaman
+        <button
+          type="submit"
+          disabled={submitting}
+          className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
+        >
+          {submitting ? 'Menyimpan...' : 'Simpan Perubahan Halaman'}
         </button>
       </form>
     </div>
@@ -1103,6 +1183,7 @@ export function AdminUsersRbacPage() {
   const [assignedRole, setAssignedRole] = useState<StaffRole>('AUTHOR');
   const [submitting, setSubmitting] = useState(false);
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
+  const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [createdNotice, setCreatedNotice] = useState<{
     username: string;
@@ -1214,6 +1295,25 @@ export function AdminUsersRbacPage() {
       await load();
     } catch (err) {
       setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setUpdatingUid(null);
+    }
+  };
+
+  const handleDeleteUserAccess = async (target: RoleAssignment) => {
+    if (!user || !role || role !== 'SUPER_ADMIN' || target.uid === user.uid) return;
+    setErrorMsg('');
+    setUpdatingUid(target.uid);
+    try {
+      await deleteRoleAssignment(target.uid, target.displayName, {
+        uid: user.uid,
+        email: user.email ?? '',
+        role,
+      });
+      setConfirmDeleteUid(null);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus akses pengguna.');
     } finally {
       setUpdatingUid(null);
     }
@@ -1436,20 +1536,51 @@ export function AdminUsersRbacPage() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           {canManageTarget ? (
-                            <button
-                              type="button"
-                              disabled={updatingUid === r.uid}
-                              onClick={() =>
-                                void handleChangeRoleOrStatus(r, r.role, !r.active)
-                              }
-                              className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded text-[11px] font-semibold border transition-colors ${
-                                r.active
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-red-50 hover:text-[#B52335] hover:border-red-200'
-                                  : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-emerald-50 hover:text-emerald-800'
-                              }`}
-                            >
-                              {r.active ? 'Aktif' : 'Nonaktif'}
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                disabled={updatingUid === r.uid}
+                                onClick={() =>
+                                  void handleChangeRoleOrStatus(r, r.role, !r.active)
+                                }
+                                className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded text-[11px] font-semibold border transition-colors ${
+                                  r.active
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-red-50 hover:text-[#B52335] hover:border-red-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-emerald-50 hover:text-emerald-800'
+                                }`}
+                              >
+                                {r.active ? 'Aktif' : 'Nonaktif'}
+                              </button>
+                              {role === 'SUPER_ADMIN' &&
+                                (confirmDeleteUid === r.uid ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={updatingUid === r.uid}
+                                      onClick={() => void handleDeleteUserAccess(r)}
+                                      className="min-h-[36px] sm:min-h-0 px-2 py-1 rounded bg-[#B52335] text-white text-[11px] font-semibold disabled:opacity-60"
+                                    >
+                                      Yakin Hapus
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteUid(null)}
+                                      className="min-h-[36px] sm:min-h-0 px-2 py-1 border border-slate-300 rounded text-[11px]"
+                                    >
+                                      Batal
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={updatingUid === r.uid}
+                                    onClick={() => setConfirmDeleteUid(r.uid)}
+                                    className="min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] font-semibold text-[#B52335] hover:bg-red-50 hover:underline disabled:opacity-60"
+                                  >
+                                    Hapus
+                                  </button>
+                                ))}
+                            </div>
                           ) : (
                             <span
                               className={`text-[11px] font-semibold ${
@@ -1478,6 +1609,7 @@ export function AdminSeoRedirectsPage() {
   const [redirects, setRedirects] = useState<RedirectRule[]>([]);
   const [fromSlug, setFromSlug] = useState('');
   const [toSlug, setToSlug] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => setRedirects(await fetchRedirects());
@@ -1487,8 +1619,9 @@ export function AdminSeoRedirectsPage() {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submitting) return;
     setErrorMsg('');
+    setSubmitting(true);
     try {
       await saveRedirectRule(fromSlug, toSlug, {
         uid: user.uid,
@@ -1500,6 +1633,8 @@ export function AdminSeoRedirectsPage() {
       await load();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menambah redirect.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1552,8 +1687,12 @@ export function AdminSeoRedirectsPage() {
             className="w-full px-3 py-2 border border-slate-300 rounded font-mono-tabular"
             required
           />
-          <button type="submit" className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded">
-            Simpan Redirect 301
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
+          >
+            {submitting ? 'Menyimpan...' : 'Simpan Redirect 301'}
           </button>
         </form>
 
@@ -1602,6 +1741,7 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
   const { user, role } = useAuth();
   const [form, setForm] = useState<SiteSetting | null>(null);
   const [savedMsg, setSavedMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -1612,7 +1752,7 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submitting) return;
     setErrorMsg('');
     setSavedMsg('');
     const parsed = siteSettingSchema.safeParse(form);
@@ -1620,6 +1760,7 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
       setErrorMsg(parsed.error.issues[0]?.message || 'Periksa kembali isian pengaturan situs.');
       return;
     }
+    setSubmitting(true);
     try {
       await saveSiteSettings(
         { id: 'global', ...parsed.data },
@@ -1629,6 +1770,8 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
       onDatabaseMutated();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan situs.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1721,8 +1864,12 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
         />
         <span>Aktifkan news ticker otomatis berita terbaru &amp; Breaking News</span>
       </label>
-      <button type="submit" className="px-5 py-2.5 bg-[#081B3A] text-white font-semibold rounded">
-        Simpan Pengaturan
+      <button
+        type="submit"
+        disabled={submitting}
+        className="px-5 py-2.5 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
+      >
+        {submitting ? 'Menyimpan...' : 'Simpan Pengaturan'}
       </button>
     </form>
   );

@@ -276,6 +276,8 @@ export function AdminArticleEditor({
   const [scheduledAt, setScheduledAt] = useState('');
 
   const [dirty, setDirty] = useState(false);
+  const [loadingMeta, setLoadingMeta] = useState(Boolean(articleId));
+  const [notFound, setNotFound] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
@@ -291,21 +293,27 @@ export function AdminArticleEditor({
   useEffect(() => {
     const loadMeta = async () => {
       if (!user || !role) return;
-      const [cats, tgs, auths, media, arts] = await Promise.all([
-        fetchCategories(),
-        fetchTags(),
-        fetchAuthors(),
-        fetchMediaLibrary().catch(() => []),
-        articleId ? fetchAdminArticles(role, user.uid) : Promise.resolve([]),
-      ]);
-      setCategories(cats.items);
-      setTags(tgs);
-      setAuthors(auths);
-      setMediaList(media);
+      setNotFound(false);
+      setLoadingMeta(Boolean(articleId));
+      try {
+        const [cats, tgs, auths, media, arts] = await Promise.all([
+          fetchCategories(),
+          fetchTags(),
+          fetchAuthors(),
+          fetchMediaLibrary().catch(() => []),
+          articleId ? fetchAdminArticles(role, user.uid) : Promise.resolve([]),
+        ]);
+        setCategories(cats.items);
+        setTags(tgs);
+        setAuthors(auths);
+        setMediaList(media);
 
-      if (articleId) {
-        const found = arts.find((a) => a.id === articleId);
-        if (found) {
+        if (articleId) {
+          const found = arts.find((a) => a.id === articleId);
+          if (!found) {
+            setNotFound(true);
+            return;
+          }
           setTitle(found.title);
           setSlug(found.slug);
           setSlugEdited(true);
@@ -340,10 +348,14 @@ export function AdminArticleEditor({
           setScheduledAt(toLocalInput(found.scheduledAt));
           const revs = await fetchArticleRevisions(found.id);
           setRevisions(revs);
+        } else {
+          if (cats.items[0]) setCategoryId(cats.items[0].id);
+          if (auths[0]) setAuthorId(auths[0].id);
         }
-      } else {
-        if (cats.items[0]) setCategoryId(cats.items[0].id);
-        if (auths[0]) setAuthorId(auths[0].id);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat data editor artikel.');
+      } finally {
+        setLoadingMeta(false);
       }
     };
     void loadMeta();
@@ -370,7 +382,7 @@ export function AdminArticleEditor({
   };
 
   const handleSave = async (targetStatus?: ArticleStatus) => {
-    if (!user || !role) return;
+    if (!user || !role || notFound) return;
     setErrorMsg('');
     setSavedNotice('');
 
@@ -506,6 +518,34 @@ export function AdminArticleEditor({
       setSaving(false);
     }
   };
+
+  if (loadingMeta) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-md p-8 text-center text-xs text-[#64748B]">
+        Memuat data artikel...
+      </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <div className="bg-white border border-red-200 rounded-md p-8 text-center space-y-3 max-w-lg mx-auto">
+        <h2 className="font-editorial text-xl font-bold text-[#081B3A]">
+          Artikel Tidak Ditemukan
+        </h2>
+        <p className="text-xs text-[#64748B]">
+          Artikel yang ingin Anda sunting tidak tersedia, sudah dihapus, atau Anda tidak memiliki akses untuk menyuntingnya.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate('/admin/berita')}
+          className="px-4 py-2 bg-[#081B3A] text-white text-xs font-semibold rounded hover:bg-[#0f2b57]"
+        >
+          Kembali ke Daftar Berita
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

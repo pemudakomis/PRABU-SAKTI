@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Newspaper } from 'lucide-react';
 
 export function SafeImage({
@@ -19,6 +19,10 @@ export function SafeImage({
   priority?: boolean;
 }) {
   const [errored, setErrored] = useState(false);
+
+  useEffect(() => {
+    setErrored(false);
+  }, [src]);
 
   if (!src || errored) {
     return (

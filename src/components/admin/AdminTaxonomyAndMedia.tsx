@@ -18,6 +18,7 @@ import {
   saveCategory,
   saveMediaItem,
   saveTag,
+  updateMediaMetadata,
 } from '../../services/firestoreService';
 import type { Category, MediaItem, Tag } from '../../types/editorial';
 
@@ -30,6 +31,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
   const [description, setDescription] = useState('');
   const [menuOrder, setMenuOrder] = useState(1);
   const [inMoreMenu, setInMoreMenu] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const [deletingCat, setDeletingCat] = useState<Category | null>(null);
@@ -46,7 +48,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submitting) return;
     setErrorMsg('');
 
     const parsed = categoryFormSchema.safeParse({
@@ -61,6 +63,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
       return;
     }
 
+    setSubmitting(true);
     try {
       const id = editingId || `cat-${parsed.data.slug}`;
       await saveCategory(
@@ -86,12 +89,15 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
       onDatabaseMutated();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan kategori.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleConfirmDelete = async () => {
-    if (!deletingCat || !user || !role) return;
+    if (!deletingCat || !user || !role || submitting) return;
     setErrorMsg('');
+    setSubmitting(true);
     try {
       const target = categories.find((c) => c.id === targetReassignId) ?? null;
       await deleteCategoryWithReassignment(deletingCat.id, target, {
@@ -105,6 +111,8 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
       onDatabaseMutated();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus kategori.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -186,9 +194,10 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
           <div className="flex gap-2 pt-2">
             <button
               type="submit"
-              className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded"
+              disabled={submitting}
+              className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
             >
-              Simpan Kategori
+              {submitting ? 'Menyimpan...' : editingId ? 'Perbarui Kategori' : 'Simpan Kategori'}
             </button>
             {editingId && (
               <button
@@ -294,10 +303,11 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
               </button>
               <button
                 type="button"
+                disabled={submitting}
                 onClick={() => void handleConfirmDelete()}
-                className="px-4 py-2 bg-[#B52335] text-white text-xs font-semibold rounded"
+                className="px-4 py-2 bg-[#B52335] text-white text-xs font-semibold rounded disabled:opacity-60"
               >
-                Hapus Kategori
+                {submitting ? 'Menghapus...' : 'Hapus Kategori'}
               </button>
             </div>
           </div>
@@ -310,9 +320,11 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
 export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => void }) {
   const { user, role } = useAuth();
   const [tags, setTags] = useState<Tag[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => {
@@ -326,7 +338,7 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !role) return;
+    if (!user || !role || submitting) return;
     setErrorMsg('');
     const parsed = tagFormSchema.safeParse({
       name,
@@ -337,16 +349,18 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
       setErrorMsg(parsed.error.issues[0]?.message || 'Data tag tidak valid.');
       return;
     }
+    setSubmitting(true);
     try {
       await saveTag(
         {
-          id: `tag-${parsed.data.slug}`,
+          id: editingId || `tag-${parsed.data.slug}`,
           name: parsed.data.name,
           slug: parsed.data.slug,
           description: parsed.data.description,
         },
         { uid: user.uid, email: user.email ?? '', role }
       );
+      setEditingId(null);
       setName('');
       setSlug('');
       setDescription('');
@@ -354,13 +368,17 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
       onDatabaseMutated();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan tag.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 h-fit">
-        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A] mb-4">Tambah Tag Topik</h2>
+        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A] mb-4">
+          {editingId ? 'Edit Tag Topik' : 'Tambah Tag Topik'}
+        </h2>
         {errorMsg && (
           <div className="p-2.5 mb-3 bg-red-50 border border-red-200 text-xs text-[#B52335] rounded">
             {errorMsg}
@@ -372,7 +390,7 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
             value={name}
             onChange={(e) => {
               setName(e.target.value);
-              setSlug(normalizeSlug(e.target.value));
+              if (!editingId) setSlug(normalizeSlug(e.target.value));
             }}
             placeholder="Nama tag"
             className="w-full px-3 py-2 border border-slate-300 rounded"
@@ -381,9 +399,14 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
           <input
             type="text"
             value={slug}
-            onChange={(e) => setSlug(normalizeSlug(e.target.value))}
+            onChange={(e) => {
+              if (!editingId) setSlug(normalizeSlug(e.target.value));
+            }}
+            readOnly={Boolean(editingId)}
             placeholder="slug-tag"
-            className="w-full px-3 py-2 border border-slate-300 rounded font-mono-tabular"
+            className={`w-full px-3 py-2 border border-slate-300 rounded font-mono-tabular ${
+              editingId ? 'bg-slate-50 text-slate-500' : ''
+            }`}
             required
           />
           <textarea
@@ -393,12 +416,29 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
             placeholder="Deskripsi singkat tag"
             className="w-full px-3 py-2 border border-slate-300 rounded"
           />
-          <button
-            type="submit"
-            className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded"
-          >
-            Simpan Tag
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-4 py-2 bg-[#081B3A] text-white font-semibold rounded disabled:opacity-60"
+            >
+              {submitting ? 'Menyimpan...' : editingId ? 'Perbarui Tag' : 'Simpan Tag'}
+            </button>
+            {editingId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingId(null);
+                  setName('');
+                  setSlug('');
+                  setDescription('');
+                }}
+                className="px-3 py-2 border border-slate-300 rounded"
+              >
+                Batal
+              </button>
+            )}
+          </div>
         </form>
       </div>
 
@@ -416,7 +456,20 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
               <tr key={t.id}>
                 <td className="px-4 py-3 font-semibold text-[#081B3A]">{t.name}</td>
                 <td className="px-4 py-3 font-mono-tabular text-[#64748B]">/{t.slug}</td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(t.id);
+                      setName(t.name);
+                      setSlug(t.slug);
+                      setDescription(t.description || '');
+                      setErrorMsg('');
+                    }}
+                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#081B3A] font-semibold hover:bg-slate-100 hover:underline"
+                  >
+                    Edit
+                  </button>
                   <button
                     type="button"
                     onClick={async () => {
@@ -428,6 +481,12 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
                           email: user.email ?? '',
                           role,
                         });
+                        if (editingId === t.id) {
+                          setEditingId(null);
+                          setName('');
+                          setSlug('');
+                          setDescription('');
+                        }
                         await load();
                         onDatabaseMutated();
                       } catch (err) {
@@ -523,6 +582,10 @@ export function AdminMediaLibraryPage() {
   const [altText, setAltText] = useState('');
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [editingMediaId, setEditingMediaId] = useState<string | null>(null);
+  const [editAltText, setEditAltText] = useState('');
+  const [editCaption, setEditCaption] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -534,6 +597,28 @@ export function AdminMediaLibraryPage() {
   useEffect(() => {
     void load();
   }, []);
+
+  const handleSaveMediaEdit = async (e: React.FormEvent, item: MediaItem) => {
+    e.preventDefault();
+    if (!user || !role || savingEdit) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+    setSavingEdit(true);
+    try {
+      await updateMediaMetadata(
+        item.id,
+        { altText: editAltText, caption: editCaption },
+        { uid: user.uid, email: user.email ?? '', role }
+      );
+      setEditingMediaId(null);
+      setSuccessMsg(`Metadata "${item.filename}" berhasil diperbarui.`);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui metadata media.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const processFile = async (file: File) => {
     if (!user || !role) return;
@@ -816,30 +901,96 @@ export function AdminMediaLibraryPage() {
                     className="w-full h-32 object-cover bg-slate-100"
                   />
                 )}
-                <div className="p-3 text-xs space-y-1 flex-1">
-                  <p className="font-semibold text-[#081B3A] truncate">{item.altText}</p>
-                  <p className="text-[#64748B] font-mono-tabular">
-                    {item.width || '?'}×{item.height || '?'} · {Math.round(item.sizeBytes / 1024)} KB
-                  </p>
+                  <div className="p-3 text-xs space-y-1 flex-1">
+                  {editingMediaId === item.id ? (
+                    <form onSubmit={(e) => void handleSaveMediaEdit(e, item)} className="space-y-2">
+                      <input
+                        type="text"
+                        value={editAltText}
+                        onChange={(e) => setEditAltText(e.target.value)}
+                        placeholder="Alt text wajib"
+                        maxLength={250}
+                        required
+                        className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={editCaption}
+                        onChange={(e) => setEditCaption(e.target.value)}
+                        placeholder="Caption (opsional)"
+                        maxLength={300}
+                        className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                      />
+                      <div className="flex gap-1.5">
+                        <button
+                          type="submit"
+                          disabled={savingEdit}
+                          className="px-2.5 py-1 bg-[#081B3A] text-white rounded text-[11px] font-semibold disabled:opacity-60"
+                        >
+                          {savingEdit ? 'Menyimpan...' : 'Simpan'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingMediaId(null)}
+                          className="px-2 py-1 border border-slate-300 rounded text-[11px]"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <p className="font-semibold text-[#081B3A] truncate">{item.altText}</p>
+                      {item.caption && (
+                        <p className="text-[11px] text-[#64748B] truncate">{item.caption}</p>
+                      )}
+                      <p className="text-[#64748B] font-mono-tabular">
+                        {item.width || '?'}×{item.height || '?'} · {Math.round(item.sizeBytes / 1024)} KB
+                      </p>
+                    </>
+                  )}
                 </div>
-                {can('publish_article') && (
-                  <div className="px-3 py-2 border-t border-slate-100 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!user || !role) return;
-                        await deleteMediaItem(item, {
-                          uid: user.uid,
-                          email: user.email ?? '',
-                          role,
-                        });
-                        await load();
-                      }}
-                      className="min-h-[36px] sm:min-h-0 px-2 py-1.5 sm:px-0 sm:py-0 text-xs text-[#B52335] inline-flex items-center gap-1 hover:underline"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Hapus</span>
-                    </button>
+                {(can('publish_article') || item.uploadedByUid === user?.uid) && (
+                  <div className="px-3 py-2 border-t border-slate-100 flex items-center justify-end gap-3">
+                    {editingMediaId !== item.id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMediaId(item.id);
+                          setEditAltText(item.altText);
+                          setEditCaption(item.caption || '');
+                          setErrorMsg('');
+                        }}
+                        className="min-h-[36px] sm:min-h-0 px-2 py-1.5 sm:px-0 sm:py-0 text-xs text-[#081B3A] font-semibold hover:underline"
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {can('publish_article') && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!user || !role) return;
+                          setErrorMsg('');
+                          try {
+                            await deleteMediaItem(item, {
+                              uid: user.uid,
+                              email: user.email ?? '',
+                              role,
+                            });
+                            await load();
+                          } catch (err) {
+                            setErrorMsg(
+                              err instanceof Error ? err.message : 'Gagal menghapus berkas media.'
+                            );
+                          }
+                        }}
+                        className="min-h-[36px] sm:min-h-0 px-2 py-1.5 sm:px-0 sm:py-0 text-xs text-[#B52335] inline-flex items-center gap-1 hover:underline"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

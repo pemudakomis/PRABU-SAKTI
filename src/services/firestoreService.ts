@@ -1297,6 +1297,38 @@ export async function saveMediaItem(
   }
 }
 
+export async function updateMediaMetadata(
+  itemId: string,
+  input: { altText: string; caption?: string },
+  actor: { uid: string; email: string; role: StaffRole }
+): Promise<void> {
+  const cleanAlt = input.altText.trim();
+  const cleanCaption = input.caption?.trim() || null;
+  if (!cleanAlt || cleanAlt.length > 250) {
+    throw new Error('Alt text wajib diisi (1–250 karakter).');
+  }
+  if (cleanCaption && cleanCaption.length > 300) {
+    throw new Error('Caption foto maksimal 300 karakter.');
+  }
+  try {
+    await updateDoc(doc(db, 'media', itemId), {
+      altText: cleanAlt,
+      caption: cleanCaption,
+    });
+    await recordAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'MEDIA_METADATA_UPDATE',
+      targetType: 'media',
+      targetId: itemId,
+      summary: `Perbarui metadata media ${itemId}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `media/${itemId}`);
+  }
+}
+
 export async function deleteMediaItem(
   item: MediaItem,
   actor: { uid: string; email: string; role: StaffRole }
@@ -1670,6 +1702,33 @@ export async function saveRoleAssignment(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `roles/${assignment.uid}`);
+  }
+}
+
+export async function deleteRoleAssignment(
+  targetUid: string,
+  displayName: string,
+  actor: { uid: string; email: string; role: StaffRole }
+): Promise<void> {
+  if (actor.role !== 'SUPER_ADMIN') {
+    throw new Error('Hanya Super Admin yang dapat menghapus akses pengguna.');
+  }
+  if (targetUid === actor.uid) {
+    throw new Error('Anda tidak dapat menghapus akses akun Anda sendiri.');
+  }
+  try {
+    await deleteDoc(doc(db, 'roles', targetUid));
+    await recordAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'ROLE_DELETE',
+      targetType: 'role',
+      targetId: targetUid,
+      summary: `Hapus akses pengguna: ${displayName}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `roles/${targetUid}`);
   }
 }
 
