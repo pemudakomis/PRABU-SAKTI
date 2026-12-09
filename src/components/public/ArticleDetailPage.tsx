@@ -365,26 +365,54 @@ export function ArticleDetailPage({
 
         {/* Sidebar */}
         <aside className="lg:col-span-4 space-y-6">
-          <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5">
-            <h2 className="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-4 border-b border-slate-300">
-              Berita Terbaru
-            </h2>
-            <ul className="divide-y divide-slate-200">
-              {latest.map((item) => (
-                <li key={item.id} className="py-3 first:pt-0 last:pb-0">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#B52335] block mb-1">
-                    {item.categoryName}
-                  </span>
-                  <AppLink
-                    href={`/berita/${item.slug}`}
-                    className="text-sm font-semibold text-[#172033] hover:text-[#B52335] leading-snug block"
-                  >
-                    {item.title}
+          {latest.length > 0 ? (
+            <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5">
+              <h2 className="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-4 border-b border-slate-300">
+                Berita Terbaru
+              </h2>
+              <ul className="divide-y divide-slate-200">
+                {latest.map((item) => (
+                  <li key={item.id} className="py-3 first:pt-0 last:pb-0">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#B52335] block mb-1">
+                      {item.categoryName}
+                    </span>
+                    <AppLink
+                      href={`/berita/${item.slug}`}
+                      className="text-sm font-semibold text-[#172033] hover:text-[#B52335] leading-snug block"
+                    >
+                      {item.title}
+                    </AppLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5 space-y-3">
+              <h2 className="font-editorial text-lg font-bold text-[#081B3A] pb-2.5 border-b border-slate-300">
+                Jelajahi Portal Redaksi
+              </h2>
+              <p className="text-xs text-[#475569] leading-relaxed">
+                Ikuti perkembangan program kemanusiaan dan informasi resmi dari tim PRABU SAKTI.
+              </p>
+              <ul className="space-y-2 text-sm font-medium text-[#081B3A] pt-1">
+                <li>
+                  <AppLink href="/sosial" className="hover:text-[#B52335] hover:underline">
+                    Program PRABU SAKTI PEDULI →
                   </AppLink>
                 </li>
-              ))}
-            </ul>
-          </div>
+                <li>
+                  <AppLink href="/tentang-kami" className="hover:text-[#B52335] hover:underline">
+                    Profil &amp; Misi Organisasi →
+                  </AppLink>
+                </li>
+                <li>
+                  <AppLink href="/kontak" className="hover:text-[#B52335] hover:underline">
+                    Kontak &amp; Hak Jawab Redaksi →
+                  </AppLink>
+                </li>
+              </ul>
+            </div>
+          )}
         </aside>
       </div>
     </article>

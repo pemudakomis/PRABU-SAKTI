@@ -16,6 +16,23 @@ export function stripHtmlTags(html: string): string {
   return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+const MANAGER_PLACEHOLDER_RE = /\[ISI\s+OLEH\s+PENGELOLA\b/i;
+
+export function isManagerPlaceholderText(value?: string | null): boolean {
+  if (!value) return false;
+  return MANAGER_PLACEHOLDER_RE.test(value);
+}
+
+export function stripManagerPlaceholderHtml(html: string): string {
+  if (!html || !MANAGER_PLACEHOLDER_RE.test(html)) return html;
+  return html
+    .replace(/<(p|li|div|blockquote)\b[^>]*>[\s\S]*?<\/\1>/gi, (block) =>
+      MANAGER_PLACEHOLDER_RE.test(block) ? '' : block
+    )
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function estimateReadingTimeMinutes(htmlOrText: string): number {
   const plainText = stripHtmlTags(htmlOrText);
   if (!plainText) return 1;

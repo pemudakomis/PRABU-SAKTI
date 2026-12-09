@@ -30,6 +30,31 @@
     font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #081B3A;
+    outline-offset: 2px;
+  }
+
+  header a:focus-visible,
+  header button:focus-visible,
+  footer a:focus-visible,
+  footer button:focus-visible,
+  aside[data-dark-surface="true"] a:focus-visible,
+  aside[data-dark-surface="true"] button:focus-visible {
+    outline-color: #FEF3C7;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #64748B;
+    opacity: 1;
+  }
 }
 
 .editorial-prose {
@@ -149,7 +174,7 @@
 .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
-  color: #94a3b8;
+  color: #64748B;
   pointer-events: none;
   height: 0;
 }

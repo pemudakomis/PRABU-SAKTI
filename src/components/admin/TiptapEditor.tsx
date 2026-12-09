@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -20,6 +20,7 @@ import {
   Redo2,
   Underline as UnderlineIcon,
   Undo2,
+  X,
 } from 'lucide-react';
 import { isSafeEditorImageUrl, isSafeHttpUrl } from '../../lib/editorial';
 
@@ -34,6 +35,16 @@ export function TiptapEditor({
   placeholder?: string;
   onOpenMediaPicker?: (insertImage: (url: string, alt: string, caption?: string) => void) => void;
 }) {
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [linkUrlInput, setLinkUrlInput] = useState('');
+  const [linkError, setLinkError] = useState('');
+
+  const [imageDialogOpen, setImageDialogOpen] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageAltInput, setImageAltInput] = useState('');
+  const [imageCaptionInput, setImageCaptionInput] = useState('');
+  const [imageError, setImageError] = useState('');
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -71,7 +82,7 @@ export function TiptapEditor({
 
   if (!editor) {
     return (
-      <div className="border border-slate-300 rounded-md p-4 min-h-[340px] bg-slate-50 text-xs text-[#64748B]">
+      <div className="border border-slate-300 rounded-md p-4 min-h-[340px] bg-slate-50 text-xs text-[#475569]">
         Memuat editor editorial...
       </div>
     );
@@ -92,23 +103,57 @@ export function TiptapEditor({
     }
   };
 
-  const handleAddLink = () => {
-    const raw = window.prompt('Masukkan URL tautan (https://...):');
-    if (!raw) return;
-    if (!isSafeHttpUrl(raw)) return;
+  const handleOpenLinkDialog = () => {
+    const existingHref = String(editor.getAttributes('link').href || '');
+    setLinkUrlInput(existingHref);
+    setLinkError('');
+    setImageDialogOpen(false);
+    setLinkDialogOpen((prev) => !prev);
+  };
+
+  const handleApplyLink = () => {
+    const raw = linkUrlInput.trim();
+    if (!raw) {
+      editor.chain().focus().unsetLink().run();
+      setLinkDialogOpen(false);
+      return;
+    }
+    if (!isSafeHttpUrl(raw)) {
+      setLinkError('URL tautan harus diawali https://, http://, atau /.');
+      return;
+    }
     editor.chain().focus().setLink({ href: raw }).run();
+    setLinkDialogOpen(false);
+    setLinkUrlInput('');
+    setLinkError('');
   };
 
   const handleAddImage = () => {
     if (onOpenMediaPicker) {
+      setLinkDialogOpen(false);
       onOpenMediaPicker(insertSafeImage);
       return;
     }
-    const url = window.prompt('Masukkan URL gambar (https://..., /assets/..., atau data:image/...):');
-    if (!url || !isSafeEditorImageUrl(url)) return;
-    const alt = window.prompt('Masukkan teks alternatif (alt text) gambar:') || 'Foto berita';
-    const caption = window.prompt('Masukkan keterangan foto (caption, opsional):') || '';
-    insertSafeImage(url, alt, caption);
+    setLinkDialogOpen(false);
+    setImageUrlInput('');
+    setImageAltInput('');
+    setImageCaptionInput('');
+    setImageError('');
+    setImageDialogOpen((prev) => !prev);
+  };
+
+  const handleApplyFallbackImage = () => {
+    const trimmedUrl = imageUrlInput.trim();
+    if (!trimmedUrl || !isSafeEditorImageUrl(trimmedUrl)) {
+      setImageError('URL gambar harus berupa https://..., path lokal (/...), atau data:image/...');
+      return;
+    }
+    insertSafeImage(trimmedUrl, imageAltInput.trim() || 'Foto berita', imageCaptionInput);
+    setImageDialogOpen(false);
+    setImageUrlInput('');
+    setImageAltInput('');
+    setImageCaptionInput('');
+    setImageError('');
   };
 
   const ToolbarButton = ({
@@ -126,6 +171,7 @@ export function TiptapEditor({
       type="button"
       onClick={onClick}
       aria-label={label}
+      aria-pressed={active ? true : undefined}
       title={label}
       className={`h-8 min-w-[32px] px-2 rounded text-xs inline-flex items-center justify-center transition-colors ${
         active
@@ -208,13 +254,17 @@ export function TiptapEditor({
           <Quote className="h-3.5 w-3.5" />
         </ToolbarButton>
         <ToolbarButton
-          active={editor.isActive('link')}
-          onClick={handleAddLink}
+          active={editor.isActive('link') || linkDialogOpen}
+          onClick={handleOpenLinkDialog}
           label="Sisipkan Tautan"
         >
           <Link2 className="h-3.5 w-3.5" />
         </ToolbarButton>
-        <ToolbarButton onClick={handleAddImage} label="Sisipkan Gambar">
+        <ToolbarButton
+          active={imageDialogOpen}
+          onClick={handleAddImage}
+          label="Sisipkan Gambar"
+        >
           <ImagePlus className="h-3.5 w-3.5" />
         </ToolbarButton>
         <ToolbarButton
@@ -236,6 +286,148 @@ export function TiptapEditor({
           <Redo2 className="h-3.5 w-3.5" />
         </ToolbarButton>
       </div>
+
+      {linkDialogOpen && (
+        <div
+          role="region"
+          aria-label="Sisipkan tautan"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setLinkDialogOpen(false);
+            }
+          }}
+          className="bg-slate-50 border-b border-slate-300 p-3 space-y-2 text-xs"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[#081B3A]">Sisipkan atau Sunting Tautan</span>
+            <button
+              type="button"
+              aria-label="Tutup panel tautan"
+              onClick={() => setLinkDialogOpen(false)}
+              className="p-1 rounded text-[#475569] hover:text-[#081B3A]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {linkError && (
+            <p role="alert" className="text-[#B52335]">
+              {linkError}
+            </p>
+          )}
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={linkUrlInput}
+              onChange={(e) => {
+                setLinkUrlInput(e.target.value);
+                if (linkError) setLinkError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleApplyLink();
+                }
+              }}
+              placeholder="https://... atau /halaman"
+              aria-label="URL tautan"
+              autoFocus
+              className="flex-1 px-3 py-1.5 border border-slate-300 rounded bg-white"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleApplyLink}
+                className="px-3 py-1.5 bg-[#081B3A] text-white font-semibold rounded hover:bg-[#0f2b57]"
+              >
+                Terapkan
+              </button>
+              {editor.isActive('link') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    editor.chain().focus().unsetLink().run();
+                    setLinkDialogOpen(false);
+                  }}
+                  className="px-3 py-1.5 border border-red-200 text-[#B52335] bg-white font-semibold rounded hover:bg-red-50"
+                >
+                  Hapus Tautan
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {imageDialogOpen && (
+        <div
+          role="region"
+          aria-label="Sisipkan gambar"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setImageDialogOpen(false);
+            }
+          }}
+          className="bg-slate-50 border-b border-slate-300 p-3 space-y-2 text-xs"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[#081B3A]">Sisipkan Gambar ke Isi Teks</span>
+            <button
+              type="button"
+              aria-label="Tutup panel gambar"
+              onClick={() => setImageDialogOpen(false)}
+              className="p-1 rounded text-[#475569] hover:text-[#081B3A]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {imageError && (
+            <p role="alert" className="text-[#B52335]">
+              {imageError}
+            </p>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="text"
+              value={imageUrlInput}
+              onChange={(e) => {
+                setImageUrlInput(e.target.value);
+                if (imageError) setImageError('');
+              }}
+              placeholder="URL gambar (https://..., /assets/..., data:image/...)"
+              aria-label="URL gambar"
+              autoFocus
+              className="sm:col-span-2 px-3 py-1.5 border border-slate-300 rounded bg-white"
+            />
+            <input
+              type="text"
+              value={imageAltInput}
+              onChange={(e) => setImageAltInput(e.target.value)}
+              placeholder="Alt text gambar (wajib)"
+              aria-label="Alt text gambar"
+              className="px-3 py-1.5 border border-slate-300 rounded bg-white"
+            />
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={imageCaptionInput}
+              onChange={(e) => setImageCaptionInput(e.target.value)}
+              placeholder="Keterangan foto (caption, opsional)"
+              aria-label="Keterangan foto"
+              className="flex-1 px-3 py-1.5 border border-slate-300 rounded bg-white"
+            />
+            <button
+              type="button"
+              onClick={handleApplyFallbackImage}
+              className="px-3 py-1.5 bg-[#081B3A] text-white font-semibold rounded hover:bg-[#0f2b57] whitespace-nowrap"
+            >
+              Sisipkan Gambar
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="p-4 editorial-prose max-w-none">
         <EditorContent editor={editor} />

@@ -107,8 +107,8 @@ export function HomePage({
         .sort((a, b) => (viewTotals.get(b.id) ?? 0) - (viewTotals.get(a.id) ?? 0))
         .slice(0, 5);
     }
-    return articles.slice(0, 5);
-  }, [articles, hasRealViews, viewTotals]);
+    return articles.filter((a) => a.id !== heroArticle?.id).slice(0, 5);
+  }, [articles, hasRealViews, heroArticle, viewTotals]);
 
   if (loading && articles.length === 0) {
     return (
@@ -326,9 +326,74 @@ export function HomePage({
             </div>
 
             {visibleLatest.length === 0 ? (
-              <p className="text-sm text-[#475569] py-8">
-                Belum ada berita tambahan untuk ditampilkan.
-              </p>
+              <div className="space-y-6">
+                <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-[#081B3A]">
+                      Edisi Berita Terbaru Sedang Dipersiapkan
+                    </p>
+                    <p className="text-xs text-[#475569] leading-relaxed">
+                      Liputan berita lanjutan akan tampil di kolom ini segera setelah diterbitkan oleh meja redaksi.
+                    </p>
+                  </div>
+                  <AppLink
+                    href="/kontak"
+                    className="inline-flex items-center justify-center px-4 py-2 bg-[#081B3A] text-white text-xs font-semibold rounded hover:bg-[#0f2b57] whitespace-nowrap shrink-0"
+                  >
+                    Kirim Informasi Berita
+                  </AppLink>
+                </div>
+
+                {activities.length > 0 && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-editorial text-lg font-bold text-[#081B3A]">
+                        Dokumentasi PRABU SAKTI PEDULI Terkini
+                      </h3>
+                      <AppLink
+                        href="/sosial"
+                        className="text-xs font-semibold text-[#B52335] hover:underline whitespace-nowrap"
+                      >
+                        Semua Aksi Sosial
+                      </AppLink>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {activities.slice(0, 2).map((act) => (
+                        <article
+                          key={act.id}
+                          className="border border-slate-200 rounded-md overflow-hidden bg-white flex flex-col"
+                        >
+                          <AppLink href={`/sosial/${act.slug}`} className="block group">
+                            <SafeImage
+                              src={act.coverImageUrl}
+                              alt={act.coverImageAlt || act.title}
+                              fallbackTitle={act.title}
+                              aspectClass="aspect-[16/9]"
+                              className="transition-transform duration-300 group-hover:scale-[1.02]"
+                              sizes="(min-width: 1024px) 360px, (min-width: 640px) 46vw, calc(100vw - 2rem)"
+                            />
+                          </AppLink>
+                          <div className="p-4 flex-1 flex flex-col justify-between">
+                            <div>
+                              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#B52335] mb-1">
+                                {act.assistanceType}
+                              </p>
+                              <h4 className="font-editorial text-base font-bold text-[#081B3A] leading-snug mb-2">
+                                <AppLink href={`/sosial/${act.slug}`} className="hover:text-[#B52335]">
+                                  {act.title}
+                                </AppLink>
+                              </h4>
+                            </div>
+                            <p className="text-xs text-[#475569] font-mono-tabular">
+                              {act.region} · {formatWibDate(act.activityDate, { short: true })}
+                            </p>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="divide-y divide-slate-200">
                 {visibleLatest.map((art) => (

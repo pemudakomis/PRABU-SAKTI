@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Menu, Search, X } from 'lucide-react';
-import { formatWibDate } from '../../lib/editorialLite';
+import { formatWibDate, isManagerPlaceholderText } from '../../lib/editorialLite';
 import { AppLink, useRouter } from '../../lib/router';
 import { BrandLogo } from '../shared/BrandLogo';
 import type { Category, SiteSetting } from '../../types/editorial';
@@ -32,7 +32,19 @@ export function PublicLayout({
   useEffect(() => {
     setMobileOpen(false);
     setMoreOpen(false);
+    setSearchOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onScroll = () => {
+      if (window.scrollY > 120) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [searchOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -296,10 +308,17 @@ export function PublicLayout({
               <p className="text-sm text-slate-300 leading-relaxed max-w-md">
                 {siteSettings.description}
               </p>
-              <div className="text-xs text-slate-400 space-y-1">
-                <p>{siteSettings.organizationName}</p>
-                <p>{siteSettings.contactAddress}</p>
-              </div>
+              {(!isManagerPlaceholderText(siteSettings.organizationName) ||
+                !isManagerPlaceholderText(siteSettings.contactAddress)) && (
+                <div className="text-xs text-slate-300 space-y-1">
+                  {!isManagerPlaceholderText(siteSettings.organizationName) && (
+                    <p>{siteSettings.organizationName}</p>
+                  )}
+                  {!isManagerPlaceholderText(siteSettings.contactAddress) && (
+                    <p>{siteSettings.contactAddress}</p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="md:col-span-2">
@@ -379,7 +398,7 @@ export function PublicLayout({
             </div>
           </div>
 
-          <div className="pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-400">
+          <div className="pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-300">
             <p>{siteSettings.copyrightText}</p>
             <div className="flex items-center gap-4">
               <a href="/sitemap.xml" className="hover:text-white">

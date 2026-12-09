@@ -56,6 +56,17 @@ export function AdminLayout({
   }, [pathname]);
 
   useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
     if (authReady && !isAuthorizedStaff) {
       navigate('/admin/login', { replace: true });
     }
@@ -200,7 +211,7 @@ export function AdminLayout({
       </nav>
 
       <div className="p-3 border-t border-white/10 space-y-2">
-        <div className="px-2 py-1 text-xs text-slate-400 truncate">
+        <div className="px-2 py-1 text-xs text-slate-300 truncate">
           {displayLoginIdentifier || user?.email}
         </div>
         <AppLink
@@ -225,7 +236,7 @@ export function AdminLayout({
   return (
     <div className="min-h-dvh bg-[#F4F5F7] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh">
+      <aside data-dark-surface="true" className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh">
         {sidebarContent}
       </aside>
 
@@ -237,7 +248,13 @@ export function AdminLayout({
             onClick={() => setSidebarOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative w-64 max-w-[85vw] h-full z-10">
+          <aside
+            data-dark-surface="true"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu navigasi admin"
+            className="relative w-64 max-w-[85vw] h-full z-10"
+          >
             {sidebarContent}
           </aside>
         </div>

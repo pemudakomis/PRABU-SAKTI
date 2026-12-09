@@ -14,6 +14,7 @@ import {
   isArticleDueForPublish,
   isBreakingActive,
   isInternalUsernameEmail,
+  isManagerPlaceholderText,
   isSafeEditorImageUrl,
   isSafeHttpUrl,
   markArticleViewedToday,
@@ -22,6 +23,7 @@ import {
   resolveLoginEmail,
   sanitizeArticleHtml,
   selectTickerArticles,
+  stripManagerPlaceholderHtml,
   validateImageMagicBytes,
 } from './editorial';
 import { imageUrlFieldSchema } from './validation';
@@ -553,5 +555,20 @@ test('optimizeCloudinaryUrl and buildResponsiveImageProps generate responsive AV
     src: '/assets/prabu-logo-96.png',
   });
 });
+
+test('isManagerPlaceholderText and stripManagerPlaceholderHtml remove internal placeholders cleanly', () => {
+  assert.equal(isManagerPlaceholderText('[ISI OLEH PENGELOLA: Nama Redaksi]'), true);
+  assert.equal(isManagerPlaceholderText('  [isi oleh pengelola - alamat kantor] '), true);
+  assert.equal(isManagerPlaceholderText('Redaksi Prabu Sakti'), false);
+  assert.equal(isManagerPlaceholderText(null), false);
+
+  const html =
+    '<p>Profil resmi portal berita.</p><p>[ISI OLEH PENGELOLA: Visi Misi Redaksi]</p><ul><li>[ISI OLEH PENGELOLA: Daftar Anggota]</li><li>Alamat Redaksi Resmi</li></ul>';
+  const cleaned = stripManagerPlaceholderHtml(html);
+  assert.equal(cleaned.includes('[ISI OLEH PENGELOLA'), false);
+  assert.equal(cleaned.includes('Profil resmi portal berita.'), true);
+  assert.equal(cleaned.includes('Alamat Redaksi Resmi'), true);
+});
+
 
 

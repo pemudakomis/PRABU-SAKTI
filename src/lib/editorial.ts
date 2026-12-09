@@ -11,6 +11,7 @@ import {
   getWibDateKey,
   hasViewedArticleToday,
   isBreakingActive,
+  isManagerPlaceholderText,
   isSafeEditorImageUrl,
   isSafeHttpUrl,
   isValidImageReferenceClient,
@@ -19,6 +20,7 @@ import {
   optimizeCloudinaryUrl,
   selectTickerArticles,
   stripHtmlTags,
+  stripManagerPlaceholderHtml,
   validateArticlePayloadForFirestore,
 } from './editorialLite';
 
@@ -33,6 +35,7 @@ export {
   getWibDateKey,
   hasViewedArticleToday,
   isBreakingActive,
+  isManagerPlaceholderText,
   isSafeEditorImageUrl,
   isSafeHttpUrl,
   isValidImageReferenceClient,
@@ -41,6 +44,7 @@ export {
   optimizeCloudinaryUrl,
   selectTickerArticles,
   stripHtmlTags,
+  stripManagerPlaceholderHtml,
   validateArticlePayloadForFirestore,
 };
 

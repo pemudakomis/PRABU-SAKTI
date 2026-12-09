@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Send } from 'lucide-react';
-import { sanitizeArticleHtml } from '../../lib/editorial';
+import {
+  isManagerPlaceholderText,
+  sanitizeArticleHtml,
+  stripManagerPlaceholderHtml,
+} from '../../lib/editorial';
 import { AppLink } from '../../lib/router';
 import { useDocumentSeo } from '../../lib/seo';
 import { fetchPublicContentPage } from '../../services/publicSecondaryApi';
@@ -93,34 +97,57 @@ export function StaticContentPage({
 
       <div
         className="editorial-prose"
-        dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(page.contentHtml) }}
+        dangerouslySetInnerHTML={{
+          __html: stripManagerPlaceholderHtml(sanitizeArticleHtml(page.contentHtml)),
+        }}
       />
 
-      {slug === 'redaksi' && staffMembers.length > 0 && (
+      {slug === 'redaksi' && (
         <section className="mt-10 pt-8 border-t border-slate-200">
           <h2 className="font-editorial text-2xl font-bold text-[#081B3A] mb-4">
             Daftar Pengelola Redaksi
           </h2>
-          <div className="border border-slate-200 rounded-md overflow-x-auto">
-            <table className="w-full min-w-[480px] text-left text-sm">
-              <thead className="bg-[#F4F5F7] border-b border-slate-200 text-xs uppercase tracking-wider text-[#475569]">
-                <tr>
-                  <th className="px-4 py-3">Nama</th>
-                  <th className="px-4 py-3">Jabatan</th>
-                  <th className="px-4 py-3">Divisi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {staffMembers.map((member) => (
-                  <tr key={member.id}>
-                    <td className="px-4 py-3 font-medium text-[#172033]">{member.name}</td>
-                    <td className="px-4 py-3 text-[#475569]">{member.roleTitle}</td>
-                    <td className="px-4 py-3 text-[#475569]">{member.division}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {(() => {
+            const verifiedStaff = staffMembers.filter(
+              (member) =>
+                !isManagerPlaceholderText(member.name) &&
+                !isManagerPlaceholderText(member.roleTitle) &&
+                !isManagerPlaceholderText(member.division)
+            );
+            if (verifiedStaff.length === 0) {
+              return (
+                <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5 text-sm text-[#475569]">
+                  Susunan pengelola redaksi resmi sedang diperbarui oleh tim admin. Untuk kebutuhan hak jawab, koreksi, atau konfirmasi redaksi, silakan hubungi kami melalui halaman{' '}
+                  <AppLink href="/kontak" className="font-semibold text-[#081B3A] underline">
+                    Kontak Resmi
+                  </AppLink>
+                  .
+                </div>
+              );
+            }
+            return (
+              <div className="border border-slate-200 rounded-md overflow-x-auto">
+                <table className="w-full min-w-[480px] text-left text-sm">
+                  <thead className="bg-[#F4F5F7] border-b border-slate-200 text-xs uppercase tracking-wider text-[#475569]">
+                    <tr>
+                      <th className="px-4 py-3">Nama</th>
+                      <th className="px-4 py-3">Jabatan</th>
+                      <th className="px-4 py-3">Divisi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {verifiedStaff.map((member) => (
+                      <tr key={member.id}>
+                        <td className="px-4 py-3 font-medium text-[#172033]">{member.name}</td>
+                        <td className="px-4 py-3 text-[#475569]">{member.roleTitle}</td>
+                        <td className="px-4 py-3 text-[#475569]">{member.division}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
         </section>
       )}
     </div>
@@ -327,27 +354,38 @@ export function ContactPage({ siteSettings }: { siteSettings: SiteSetting }) {
           )}
         </div>
 
-        <aside className="md:col-span-5 bg-[#F4F5F7] border border-slate-200 rounded-md p-6 space-y-4 text-sm">
+        <aside className="md:col-span-5 bg-[#F4F5F7] border border-slate-200 rounded-md p-6 space-y-4 text-sm h-fit">
           <h2 className="font-editorial text-lg font-bold text-[#081B3A]">
             Informasi Pengelola
           </h2>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
-              Penerbit / Organisasi
+              Portal &amp; Penerbit
             </p>
-            <p className="text-[#172033] mt-0.5">{siteSettings.organizationName}</p>
+            <p className="text-[#172033] mt-0.5">
+              {!isManagerPlaceholderText(siteSettings.organizationName) && siteSettings.organizationName
+                ? siteSettings.organizationName
+                : siteSettings.siteName}
+            </p>
           </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
-              Alamat Kantor
-            </p>
-            <p className="text-[#172033] mt-0.5">{siteSettings.contactAddress}</p>
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
-              Telepon Resmi
-            </p>
-            <p className="text-[#172033] mt-0.5 font-mono-tabular">{siteSettings.contactPhone}</p>
+          {!isManagerPlaceholderText(siteSettings.contactAddress) && siteSettings.contactAddress && (
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Alamat Kantor
+              </p>
+              <p className="text-[#172033] mt-0.5">{siteSettings.contactAddress}</p>
+            </div>
+          )}
+          {!isManagerPlaceholderText(siteSettings.contactPhone) && siteSettings.contactPhone && (
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                Telepon Resmi
+              </p>
+              <p className="text-[#172033] mt-0.5 font-mono-tabular">{siteSettings.contactPhone}</p>
+            </div>
+          )}
+          <div className="pt-3 border-t border-slate-200 text-xs text-[#475569] leading-relaxed">
+            Seluruh surat pembaca, permohonan hak jawab, dan koordinasi program kemanusiaan ditangani langsung melalui kotak masuk resmi redaksi.
           </div>
         </aside>
       </div>

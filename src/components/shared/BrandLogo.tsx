@@ -19,7 +19,7 @@ export function BrandLogo({
             src="/assets/prabu-logo-96.png"
             srcSet="/assets/prabu-logo-96.png 1x, /assets/prabu-logo-192.png 2x"
             alt="Logo Resmi Lencana PRABU SAKTI — The Team"
-            className="h-24 w-24 rounded-full object-contain bg-black"
+            className="h-24 w-24 rounded-full object-contain bg-[#081B3A]"
             width={96}
             height={96}
             loading="lazy"
@@ -43,7 +43,7 @@ export function BrandLogo({
           <img
             src="/assets/prabu-logo-72.png"
             alt="Lencana PRABU SAKTI"
-            className="h-9 w-9 rounded-full object-contain bg-black"
+            className="h-9 w-9 rounded-full object-contain bg-[#081B3A]"
             width={36}
             height={36}
             decoding="async"
@@ -64,7 +64,7 @@ export function BrandLogo({
           <img
             src="/assets/prabu-logo-72.png"
             alt="Logo Lencana PRABU SAKTI"
-            className="h-9 w-9 rounded-full object-contain bg-black"
+            className="h-9 w-9 rounded-full object-contain bg-[#081B3A]"
             width={36}
             height={36}
             decoding="async"

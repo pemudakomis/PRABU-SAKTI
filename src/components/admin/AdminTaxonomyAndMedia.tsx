@@ -20,6 +20,7 @@ import {
   saveTag,
   updateMediaMetadata,
 } from '../../services/firestoreService';
+import { AccessibleModal } from './AccessibleModal';
 import type { Category, MediaItem, Tag } from '../../types/editorial';
 
 export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: () => void }) {
@@ -219,7 +220,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
 
       <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-x-auto">
         <table className="w-full min-w-[540px] text-left text-xs">
-          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
+          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#475569]">
             <tr>
               <th className="px-4 py-3">Urutan</th>
               <th className="px-4 py-3">Kategori</th>
@@ -233,7 +234,7 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
                 <td className="px-4 py-3 font-mono-tabular">{cat.menuOrder}</td>
                 <td className="px-4 py-3">
                   <p className="font-semibold text-[#081B3A]">{cat.name}</p>
-                  <p className="text-[#64748B] font-mono-tabular">/{cat.slug}</p>
+                  <p className="text-[#475569] font-mono-tabular">/{cat.slug}</p>
                 </td>
                 <td className="px-4 py-3">{cat.inMoreMenu ? 'Dropdown Lainnya' : 'Utama'}</td>
                 <td className="px-4 py-3 text-right space-x-2">
@@ -269,13 +270,19 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
         </table>
       </div>
 
-      {deletingCat && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-md max-w-md w-full p-6 space-y-4">
-            <h3 className="font-editorial text-lg font-bold text-[#081B3A]">
+      <AccessibleModal
+        open={Boolean(deletingCat)}
+        onClose={() => {
+          if (!submitting) setDeletingCat(null);
+        }}
+        titleId="delete-category-title"
+      >
+        {deletingCat && (
+          <>
+            <h3 id="delete-category-title" className="font-editorial text-lg font-bold text-[#081B3A]">
               Hapus Kategori &ldquo;{deletingCat.name}&rdquo;
             </h3>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[#475569]">
               Jika ada artikel yang menggunakan kategori ini, seluruh artikel tersebut akan dipindahkan secara atomik ke kategori tujuan berikut:
             </p>
             <select
@@ -296,8 +303,9 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
             <div className="flex justify-end gap-2">
               <button
                 type="button"
+                disabled={submitting}
                 onClick={() => setDeletingCat(null)}
-                className="px-4 py-2 border border-slate-300 text-xs rounded"
+                className="px-4 py-2 border border-slate-300 text-xs rounded disabled:opacity-60"
               >
                 Batal
               </button>
@@ -310,9 +318,9 @@ export function AdminCategoriesPage({ onDatabaseMutated }: { onDatabaseMutated: 
                 {submitting ? 'Menghapus...' : 'Hapus Kategori'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AccessibleModal>
     </div>
   );
 }
@@ -325,6 +333,7 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [deletingTagId, setDeletingTagId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => {
@@ -444,7 +453,7 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
 
       <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-x-auto">
         <table className="w-full min-w-[460px] text-left text-xs">
-          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
+          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#475569]">
             <tr>
               <th className="px-4 py-3">Tag</th>
               <th className="px-4 py-3">Slug</th>
@@ -455,7 +464,7 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
             {tags.map((t) => (
               <tr key={t.id}>
                 <td className="px-4 py-3 font-semibold text-[#081B3A]">{t.name}</td>
-                <td className="px-4 py-3 font-mono-tabular text-[#64748B]">/{t.slug}</td>
+                <td className="px-4 py-3 font-mono-tabular text-[#475569]">/{t.slug}</td>
                 <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                   <button
                     type="button"
@@ -472,9 +481,11 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
                   </button>
                   <button
                     type="button"
+                    disabled={deletingTagId === t.id}
                     onClick={async () => {
-                      if (!user || !role) return;
+                      if (!user || !role || deletingTagId) return;
                       setErrorMsg('');
+                      setDeletingTagId(t.id);
                       try {
                         await deleteTagById(t.id, {
                           uid: user.uid,
@@ -491,11 +502,13 @@ export function AdminTagsPage({ onDatabaseMutated }: { onDatabaseMutated: () => 
                         onDatabaseMutated();
                       } catch (err) {
                         setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus tag.');
+                      } finally {
+                        setDeletingTagId(null);
                       }
                     }}
-                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
+                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline disabled:opacity-60"
                   >
-                    Hapus
+                    {deletingTagId === t.id ? 'Menghapus...' : 'Hapus'}
                   </button>
                 </td>
               </tr>
@@ -586,6 +599,7 @@ export function AdminMediaLibraryPage() {
   const [editAltText, setEditAltText] = useState('');
   const [editCaption, setEditCaption] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingMediaId, setDeletingMediaId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -845,7 +859,7 @@ export function AdminMediaLibraryPage() {
           <span className="text-xs font-semibold text-[#081B3A]">
             {uploading ? 'Mengoptimalkan & mengunggah gambar...' : 'Klik atau seret berkas gambar ke sini'}
           </span>
-          <span className="text-[11px] text-[#64748B] mt-1">
+          <span className="text-[11px] text-[#475569] mt-1">
             Gambar besar otomatis dioptimalkan ke WebP/JPEG agar ringan dimuat.
           </span>
           <input
@@ -877,7 +891,7 @@ export function AdminMediaLibraryPage() {
         </div>
 
         {filtered.length === 0 ? (
-          <p className="text-xs text-[#64748B] py-8 text-center">
+          <p className="text-xs text-[#475569] py-8 text-center">
             Belum ada berkas media tersimpan.
           </p>
         ) : (
@@ -942,9 +956,9 @@ export function AdminMediaLibraryPage() {
                     <>
                       <p className="font-semibold text-[#081B3A] truncate">{item.altText}</p>
                       {item.caption && (
-                        <p className="text-[11px] text-[#64748B] truncate">{item.caption}</p>
+                        <p className="text-[11px] text-[#475569] truncate">{item.caption}</p>
                       )}
-                      <p className="text-[#64748B] font-mono-tabular">
+                      <p className="text-[#475569] font-mono-tabular">
                         {item.width || '?'}×{item.height || '?'} · {Math.round(item.sizeBytes / 1024)} KB
                       </p>
                     </>
@@ -969,9 +983,11 @@ export function AdminMediaLibraryPage() {
                     {can('publish_article') && (
                       <button
                         type="button"
+                        disabled={deletingMediaId === item.id}
                         onClick={async () => {
-                          if (!user || !role) return;
+                          if (!user || !role || deletingMediaId) return;
                           setErrorMsg('');
+                          setDeletingMediaId(item.id);
                           try {
                             await deleteMediaItem(item, {
                               uid: user.uid,
@@ -983,12 +999,14 @@ export function AdminMediaLibraryPage() {
                             setErrorMsg(
                               err instanceof Error ? err.message : 'Gagal menghapus berkas media.'
                             );
+                          } finally {
+                            setDeletingMediaId(null);
                           }
                         }}
-                        className="min-h-[36px] sm:min-h-0 px-2 py-1.5 sm:px-0 sm:py-0 text-xs text-[#B52335] inline-flex items-center gap-1 hover:underline"
+                        className="min-h-[36px] sm:min-h-0 px-2 py-1.5 sm:px-0 sm:py-0 text-xs text-[#B52335] inline-flex items-center gap-1 hover:underline disabled:opacity-60"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>Hapus</span>
+                        <span>{deletingMediaId === item.id ? 'Menghapus...' : 'Hapus'}</span>
                       </button>
                     )}
                   </div>

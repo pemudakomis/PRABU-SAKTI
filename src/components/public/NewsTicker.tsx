@@ -72,7 +72,7 @@ export function NewsTicker({ articles }: { articles: Article[] }) {
           onClick={() => setPaused((p) => !p)}
           aria-pressed={paused}
           aria-label={paused ? 'Putar ticker berita' : 'Jeda ticker berita'}
-          className="h-7 w-7 inline-flex items-center justify-center rounded border border-white/25 text-white hover:bg-white/15 transition-colors shrink-0"
+          className="h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded border border-white/30 text-white hover:bg-white/15 transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[#FEF3C7]"
         >
           {paused ? (
             <Play className="h-3.5 w-3.5" aria-hidden="true" />

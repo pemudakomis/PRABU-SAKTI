@@ -18,6 +18,8 @@ import {
   saveArticle,
   softDeleteArticle,
 } from '../../services/firestoreService';
+import { AccessibleModal } from './AccessibleModal';
+import { AdminPaginationBar } from './AdminPaginationBar';
 import { TiptapEditor } from './TiptapEditor';
 import type {
   Article,
@@ -38,11 +40,16 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+  const [listError, setListError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<Article | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   const load = async () => {
     if (!user || !role) return;
     setLoading(true);
+    setListError('');
     try {
       const [arts, cats] = await Promise.all([
         fetchAdminArticles(role, user.uid),
@@ -50,6 +57,8 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
       ]);
       setArticles(arts);
       setCategories(cats.items);
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Gagal memuat daftar artikel.');
     } finally {
       setLoading(false);
     }
@@ -58,6 +67,10 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
   useEffect(() => {
     void load();
   }, [user, role]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, categoryFilter, searchQuery]);
 
   const filtered = useMemo(() => {
     return articles.filter((a) => {
@@ -73,20 +86,38 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
     });
   }, [articles, statusFilter, categoryFilter, searchQuery]);
 
+  const paged = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, currentPage]);
+
   const handleDelete = async (article: Article) => {
-    if (!user || !role) return;
-    await softDeleteArticle(article, {
-      uid: user.uid,
-      email: user.email ?? '',
-      role,
-    });
-    setConfirmDelete(null);
-    await load();
-    onDatabaseMutated();
+    if (!user || !role || deleting) return;
+    setDeleting(true);
+    setListError('');
+    try {
+      await softDeleteArticle(article, {
+        uid: user.uid,
+        email: user.email ?? '',
+        role,
+      });
+      setConfirmDelete(null);
+      await load();
+      onDatabaseMutated();
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Gagal menghapus artikel.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
     <div className="space-y-5">
+      {listError && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-[#B52335]">
+          {listError}
+        </div>
+      )}
       <div className="bg-white border border-slate-200 rounded-md p-4 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
         <div className="flex flex-wrap gap-2">
           <select
@@ -132,10 +163,10 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
 
       <div className="bg-white border border-slate-200 rounded-md overflow-x-auto">
         {loading ? (
-          <p className="p-6 text-xs text-[#64748B]">Memuat daftar berita...</p>
+          <p className="p-6 text-xs text-[#475569]">Memuat daftar berita...</p>
         ) : filtered.length === 0 ? (
           <div className="p-10 text-center space-y-3">
-            <p className="text-sm text-[#64748B]">Tidak ada artikel yang sesuai filter.</p>
+            <p className="text-sm text-[#475569]">Tidak ada artikel yang sesuai filter.</p>
             <AppLink
               href="/admin/tulis"
               className="inline-block px-4 py-2 bg-[#081B3A] text-white text-xs font-semibold rounded"
@@ -145,7 +176,7 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
           </div>
         ) : (
           <table className="w-full min-w-[640px] text-left text-xs">
-            <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase tracking-wider text-[#64748B]">
+            <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase tracking-wider text-[#475569]">
               <tr>
                 <th className="px-4 py-3">Judul</th>
                 <th className="px-4 py-3">Kategori</th>
@@ -155,7 +186,7 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {filtered.map((art) => (
+              {paged.map((art) => (
                 <tr key={art.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3 max-w-md">
                     <AppLink
@@ -164,7 +195,7 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
                     >
                       {art.title}
                     </AppLink>
-                    <span className="text-[#64748B] font-mono-tabular">
+                    <span className="text-[#475569] font-mono-tabular">
                       /{art.slug} · {art.authorName}
                     </span>
                   </td>
@@ -172,7 +203,7 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
                   <td className="px-4 py-3 font-mono-tabular font-semibold text-[#081B3A]">
                     {art.status}
                   </td>
-                  <td className="px-4 py-3 font-mono-tabular text-[#64748B] whitespace-nowrap">
+                  <td className="px-4 py-3 font-mono-tabular text-[#475569] whitespace-nowrap">
                     {formatWibDate(art.updatedAt, { short: true })}
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
@@ -198,36 +229,50 @@ export function AdminArticleList({ onDatabaseMutated }: { onDatabaseMutated: () 
             </tbody>
           </table>
         )}
+        <AdminPaginationBar
+          totalItems={filtered.length}
+          pageSize={PAGE_SIZE}
+          currentPage={currentPage}
+          onPageChange={setCurrentPage}
+        />
       </div>
 
-      {confirmDelete && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-md border border-slate-200 max-w-md w-full p-6 space-y-4">
-            <h2 className="font-editorial text-lg font-bold text-[#081B3A]">
+      <AccessibleModal
+        open={Boolean(confirmDelete)}
+        onClose={() => {
+          if (!deleting) setConfirmDelete(null);
+        }}
+        titleId="confirm-delete-article-title"
+      >
+        {confirmDelete && (
+          <>
+            <h2 id="confirm-delete-article-title" className="font-editorial text-lg font-bold text-[#081B3A]">
               Konfirmasi Hapus Berita
             </h2>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[#475569]">
               Artikel <strong>{confirmDelete.title}</strong> akan diarsipkan sebagai terhapus (soft delete) dan tidak lagi tampil di portal publik.
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setConfirmDelete(null)}
-                className="px-4 py-2 border border-slate-300 text-xs font-semibold rounded"
+                className="px-4 py-2 border border-slate-300 text-xs font-semibold rounded disabled:opacity-60"
               >
                 Batal
               </button>
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => void handleDelete(confirmDelete)}
-                className="px-4 py-2 bg-[#B52335] text-white text-xs font-semibold rounded"
+                className="px-4 py-2 bg-[#B52335] text-white text-xs font-semibold rounded disabled:opacity-60"
               >
-                Ya, Hapus
+                {deleting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AccessibleModal>
     </div>
   );
 }
@@ -521,7 +566,7 @@ export function AdminArticleEditor({
 
   if (loadingMeta) {
     return (
-      <div className="bg-white border border-slate-200 rounded-md p-8 text-center text-xs text-[#64748B]">
+      <div className="bg-white border border-slate-200 rounded-md p-8 text-center text-xs text-[#475569]">
         Memuat data artikel...
       </div>
     );
@@ -533,7 +578,7 @@ export function AdminArticleEditor({
         <h2 className="font-editorial text-xl font-bold text-[#081B3A]">
           Artikel Tidak Ditemukan
         </h2>
-        <p className="text-xs text-[#64748B]">
+        <p className="text-xs text-[#475569]">
           Artikel yang ingin Anda sunting tidak tersedia, sudah dihapus, atau Anda tidak memiliki akses untuk menyuntingnya.
         </p>
         <button
@@ -562,7 +607,7 @@ export function AdminArticleEditor({
 
       {/* Action Toolbar */}
       <div className="bg-white border border-slate-200 rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-[#64748B]">
+        <div className="text-xs text-[#475569]">
           Status: <strong className="font-mono-tabular text-[#081B3A]">{status}</strong>
           {dirty && <span className="ml-2 text-amber-700">· Perubahan belum disimpan</span>}
         </div>
@@ -925,7 +970,7 @@ export function AdminArticleEditor({
                   alt={featuredImageAlt || 'Pratinjau gambar utama'}
                   className="h-12 w-16 object-cover rounded border border-slate-200 shrink-0"
                 />
-                <div className="min-w-0 flex-1 text-[11px] text-[#64748B]">
+                <div className="min-w-0 flex-1 text-[11px] text-[#475569]">
                   <p className="font-semibold text-[#081B3A] truncate">
                     {featuredImageUrl.startsWith('data:')
                       ? 'Gambar dari Media Library terpasang'
@@ -945,7 +990,7 @@ export function AdminArticleEditor({
               </div>
             )}
             <div>
-              <div className="flex justify-between text-[11px] text-[#64748B] mb-1">
+              <div className="flex justify-between text-[11px] text-[#475569] mb-1">
                 <label htmlFor="art-featured-alt">Alt Text Gambar</label>
                 <span className="font-mono-tabular">{featuredImageAlt.length}/250</span>
               </div>
@@ -964,7 +1009,7 @@ export function AdminArticleEditor({
               />
             </div>
             <div>
-              <div className="flex justify-between text-[11px] text-[#64748B] mb-1">
+              <div className="flex justify-between text-[11px] text-[#475569] mb-1">
                 <label htmlFor="art-featured-caption">Keterangan Foto (Caption)</label>
                 <span className="font-mono-tabular">{featuredImageCaption.length}/500</span>
               </div>
@@ -1001,7 +1046,7 @@ export function AdminArticleEditor({
               Metadata SEO
             </h2>
             <div>
-              <div className="flex justify-between text-[11px] text-[#64748B] mb-1">
+              <div className="flex justify-between text-[11px] text-[#475569] mb-1">
                 <label htmlFor="seo-title">SEO Title</label>
                 <span className="font-mono-tabular">{seoTitle.length}/60</span>
               </div>
@@ -1017,7 +1062,7 @@ export function AdminArticleEditor({
               />
             </div>
             <div>
-              <div className="flex justify-between text-[11px] text-[#64748B] mb-1">
+              <div className="flex justify-between text-[11px] text-[#475569] mb-1">
                 <label htmlFor="seo-desc">Meta Description</label>
                 <span className="font-mono-tabular">{seoDescription.length}/160</span>
               </div>
@@ -1044,7 +1089,7 @@ export function AdminArticleEditor({
               className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
             />
             <div>
-              <label htmlFor="seo-canonical" className="block text-[11px] text-[#64748B] mb-1">
+              <label htmlFor="seo-canonical" className="block text-[11px] text-[#475569] mb-1">
                 Canonical URL Kustom (Opsional)
               </label>
               <input
@@ -1064,166 +1109,177 @@ export function AdminArticleEditor({
       </div>
 
       {/* Preview Modal */}
-      {previewOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-md max-w-3xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#B52335]">
-                Pratinjau Redaksi ({status})
-              </span>
-              <button
-                type="button"
-                onClick={() => setPreviewOpen(false)}
-                className="px-3 py-1 border border-slate-300 rounded text-xs font-semibold"
-              >
-                Tutup
-              </button>
-            </div>
-            <h2 className="font-editorial text-2xl font-bold text-[#081B3A]">{title || 'Tanpa Judul'}</h2>
-            {subtitle && <p className="text-sm text-[#64748B]">{subtitle}</p>}
-            <div
-              className="editorial-prose"
-              dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(contentHtml) }}
-            />
-          </div>
+      <AccessibleModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        titleId="article-preview-title"
+        maxWidthClass="max-w-3xl"
+        backdropClassName="bg-black/60"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#B52335]">
+            Pratinjau Redaksi ({status})
+          </span>
+          <button
+            type="button"
+            onClick={() => setPreviewOpen(false)}
+            className="px-3 py-1 border border-slate-300 rounded text-xs font-semibold"
+          >
+            Tutup
+          </button>
         </div>
-      )}
+        <h2 id="article-preview-title" className="font-editorial text-2xl font-bold text-[#081B3A]">
+          {title || 'Tanpa Judul'}
+        </h2>
+        {subtitle && <p className="text-sm text-[#475569]">{subtitle}</p>}
+        <div
+          className="editorial-prose"
+          dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(contentHtml) }}
+        />
+      </AccessibleModal>
 
       {/* Revisions Modal */}
-      {revisionsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-md max-w-2xl w-full max-h-[80vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h2 className="font-editorial text-lg font-bold text-[#081B3A]">
-                Riwayat Revisi Artikel
-              </h2>
-              <button
-                type="button"
-                onClick={() => setRevisionsOpen(false)}
-                className="px-3 py-1 border border-slate-300 rounded text-xs font-semibold"
-              >
-                Tutup
-              </button>
-            </div>
-            <div className="divide-y divide-slate-200">
-              {revisions.map((rev) => (
-                <div key={rev.id} className="py-3 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-semibold text-[#172033]">{rev.title}</p>
-                    <p className="text-xs text-[#64748B] font-mono-tabular">
-                      {rev.editorName} · {formatWibDate(rev.createdAt, { includeTime: true })}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTitle(rev.title);
-                      if (rev.excerpt) setExcerpt(rev.excerpt);
-                      setContentHtml(rev.contentHtml);
-                      setDirty(true);
-                      setRevisionsOpen(false);
-                    }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 border border-[#081B3A] text-xs font-semibold text-[#081B3A] rounded hover:bg-slate-50"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Pulihkan</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
+      <AccessibleModal
+        open={revisionsOpen}
+        onClose={() => setRevisionsOpen(false)}
+        titleId="article-revisions-title"
+        maxWidthClass="max-w-2xl"
+        backdropClassName="bg-black/60"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+          <h2 id="article-revisions-title" className="font-editorial text-lg font-bold text-[#081B3A]">
+            Riwayat Revisi Artikel
+          </h2>
+          <button
+            type="button"
+            onClick={() => setRevisionsOpen(false)}
+            className="px-3 py-1 border border-slate-300 rounded text-xs font-semibold"
+          >
+            Tutup
+          </button>
         </div>
-      )}
-
-      {/* Media Picker Modal */}
-      {mediaPickerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-md max-w-2xl w-full max-h-[80vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h2 className="font-editorial text-lg font-bold text-[#081B3A]">
-                {inlineInsertHandler
-                  ? 'Sisipkan Gambar ke Isi Artikel'
-                  : 'Pilih Gambar dari Media Library'}
-              </h2>
+        <div className="divide-y divide-slate-200">
+          {revisions.map((rev) => (
+            <div key={rev.id} className="py-3 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-[#172033]">{rev.title}</p>
+                <p className="text-xs text-[#475569] font-mono-tabular">
+                  {rev.editorName} · {formatWibDate(rev.createdAt, { includeTime: true })}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => {
+                  setTitle(rev.title);
+                  if (rev.excerpt) setExcerpt(rev.excerpt);
+                  setContentHtml(rev.contentHtml);
+                  setDirty(true);
+                  setRevisionsOpen(false);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 border border-[#081B3A] text-xs font-semibold text-[#081B3A] rounded hover:bg-slate-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Pulihkan</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      </AccessibleModal>
+
+      {/* Media Picker Modal */}
+      <AccessibleModal
+        open={mediaPickerOpen}
+        onClose={() => {
+          setInlineInsertHandler(null);
+          setMediaPickerOpen(false);
+        }}
+        titleId="article-media-picker-title"
+        maxWidthClass="max-w-2xl"
+        backdropClassName="bg-black/60"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+          <h2 id="article-media-picker-title" className="font-editorial text-lg font-bold text-[#081B3A]">
+            {inlineInsertHandler
+              ? 'Sisipkan Gambar ke Isi Artikel'
+              : 'Pilih Gambar dari Media Library'}
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              setInlineInsertHandler(null);
+              setMediaPickerOpen(false);
+            }}
+            className="px-3 py-1 border border-slate-300 rounded text-xs font-semibold"
+          >
+            Tutup
+          </button>
+        </div>
+        {inlineInsertHandler && (
+          <div className="p-3 bg-[#F4F5F7] border border-slate-200 rounded space-y-2 text-xs">
+            <p className="font-semibold text-[#081B3A]">
+              Sisipkan lewat URL atau pilih gambar dari Media Library di bawah:
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={inlineUrlInput}
+                onChange={(e) => setInlineUrlInput(e.target.value)}
+                placeholder="https://... atau /assets/..."
+                className="sm:col-span-2 px-3 py-1.5 border border-slate-300 rounded bg-white"
+              />
+              <input
+                type="text"
+                value={inlineAltInput}
+                onChange={(e) => setInlineAltInput(e.target.value)}
+                placeholder="Alt text gambar"
+                className="px-3 py-1.5 border border-slate-300 rounded bg-white"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (!inlineUrlInput.trim()) return;
+                inlineInsertHandler(inlineUrlInput.trim(), inlineAltInput.trim() || 'Foto berita');
+                setInlineInsertHandler(null);
+                setMediaPickerOpen(false);
+              }}
+              className="px-3 py-1.5 bg-[#081B3A] text-white font-semibold rounded"
+            >
+              Sisipkan URL Gambar
+            </button>
+          </div>
+        )}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+          {mediaList
+            .filter((m) => m.mimeType !== 'application/pdf')
+            .map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  if (inlineInsertHandler) {
+                    inlineInsertHandler(m.url, m.altText, m.caption);
+                  } else {
+                    setFeaturedImageUrl(m.url);
+                    setFeaturedImageAlt(m.altText);
+                    if (m.caption) setFeaturedImageCaption(m.caption);
+                  }
+                  setDirty(true);
                   setInlineInsertHandler(null);
                   setMediaPickerOpen(false);
                 }}
-                className="px-3 py-1 border border-slate-300 rounded text-xs font-semibold"
+                className="border border-slate-200 rounded overflow-hidden text-left hover:border-[#081B3A]"
               >
-                Tutup
+                <img
+                  src={m.url}
+                  alt={m.altText}
+                  className="w-full h-24 object-cover"
+                />
+                <p className="p-2 text-[11px] truncate font-medium">{m.filename}</p>
               </button>
-            </div>
-            {inlineInsertHandler && (
-              <div className="p-3 bg-[#F4F5F7] border border-slate-200 rounded space-y-2 text-xs">
-                <p className="font-semibold text-[#081B3A]">
-                  Sisipkan lewat URL atau pilih gambar dari Media Library di bawah:
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={inlineUrlInput}
-                    onChange={(e) => setInlineUrlInput(e.target.value)}
-                    placeholder="https://... atau /assets/..."
-                    className="sm:col-span-2 px-3 py-1.5 border border-slate-300 rounded bg-white"
-                  />
-                  <input
-                    type="text"
-                    value={inlineAltInput}
-                    onChange={(e) => setInlineAltInput(e.target.value)}
-                    placeholder="Alt text gambar"
-                    className="px-3 py-1.5 border border-slate-300 rounded bg-white"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!inlineUrlInput.trim()) return;
-                    inlineInsertHandler(inlineUrlInput.trim(), inlineAltInput.trim() || 'Foto berita');
-                    setInlineInsertHandler(null);
-                    setMediaPickerOpen(false);
-                  }}
-                  className="px-3 py-1.5 bg-[#081B3A] text-white font-semibold rounded"
-                >
-                  Sisipkan URL Gambar
-                </button>
-              </div>
-            )}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              {mediaList
-                .filter((m) => m.mimeType !== 'application/pdf')
-                .map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      if (inlineInsertHandler) {
-                        inlineInsertHandler(m.url, m.altText, m.caption);
-                      } else {
-                        setFeaturedImageUrl(m.url);
-                        setFeaturedImageAlt(m.altText);
-                        if (m.caption) setFeaturedImageCaption(m.caption);
-                      }
-                      setDirty(true);
-                      setInlineInsertHandler(null);
-                      setMediaPickerOpen(false);
-                    }}
-                    className="border border-slate-200 rounded overflow-hidden text-left hover:border-[#081B3A]"
-                  >
-                    <img
-                      src={m.url}
-                      alt={m.altText}
-                      className="w-full h-24 object-cover"
-                    />
-                    <p className="p-2 text-[11px] truncate font-medium">{m.filename}</p>
-                  </button>
-                ))}
-            </div>
-          </div>
+            ))}
         </div>
-      )}
+      </AccessibleModal>
     </div>
   );
 }

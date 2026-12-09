@@ -12,6 +12,7 @@ import { mapFirebaseAuthError, useAuth } from '../../context/AuthContext';
 import {
   extractUsernameDisplay,
   formatWibDate,
+  getWibDateKey,
   normalizeSlug,
   resolveLoginEmail,
 } from '../../lib/editorial';
@@ -50,6 +51,7 @@ import {
   softDeleteSocialActivity,
   updateContactMessageStatus,
 } from '../../services/firestoreService';
+import { AdminPaginationBar } from './AdminPaginationBar';
 import { TiptapEditor } from './TiptapEditor';
 import type {
   AuditLog,
@@ -74,6 +76,9 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
   const [errorMsg, setErrorMsg] = useState('');
   const [submittingProg, setSubmittingProg] = useState(false);
   const [submittingAct, setSubmittingAct] = useState(false);
+  const [deletingProgId, setDeletingProgId] = useState<string | null>(null);
+  const [deletingActId, setDeletingActId] = useState<string | null>(null);
+  const [actPage, setActPage] = useState(1);
 
   // Program form
   const [editingProgId, setEditingProgId] = useState<string | null>(null);
@@ -87,7 +92,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
   const [actTitle, setActTitle] = useState('');
   const [actSlug, setActSlug] = useState('');
   const [actType, setActType] = useState('');
-  const [actDate, setActDate] = useState('2026-12-05');
+  const [actDate, setActDate] = useState(() => getWibDateKey());
   const [actRegion, setActRegion] = useState('');
   const [actDescHtml, setActDescHtml] = useState('<p>Laporan kegiatan sosial lapangan.</p>');
   const [actSummary, setActSummary] = useState('');
@@ -237,6 +242,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       setActTitle('');
       setActSlug('');
       setActType('');
+      setActDate(getWibDateKey());
       setActRegion('');
       setActSummary('');
       setActReportPdfUrl('');
@@ -344,9 +350,11 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                       {can('manage_settings') && (
                         <button
                           type="button"
+                          disabled={deletingProgId === p.id}
                           onClick={async () => {
-                            if (!user || !role) return;
+                            if (!user || !role || deletingProgId) return;
                             setErrorMsg('');
+                            setDeletingProgId(p.id);
                             try {
                               await deleteSocialProgram(p.id, p.title, {
                                 uid: user.uid,
@@ -359,11 +367,13 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                               setErrorMsg(
                                 err instanceof Error ? err.message : 'Gagal menghapus program sosial.'
                               );
+                            } finally {
+                              setDeletingProgId(null);
                             }
                           }}
-                          className="text-[#B52335] font-semibold hover:underline"
+                          className="text-[#B52335] font-semibold hover:underline disabled:opacity-60"
                         >
-                          Hapus
+                          {deletingProgId === p.id ? 'Menghapus...' : 'Hapus'}
                         </button>
                       )}
                     </div>
@@ -549,6 +559,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                     setActTitle('');
                     setActSlug('');
                     setActType('');
+                    setActDate(getWibDateKey());
                     setActRegion('');
                     setActSummary('');
                     setActReportPdfUrl('');
@@ -571,7 +582,7 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
       {/* Existing Activities Table */}
       <div className="bg-white border border-slate-200 rounded-md overflow-x-auto">
         <table className="w-full min-w-[640px] text-left text-xs">
-          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
+          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#475569]">
             <tr>
               <th className="px-4 py-3">Kegiatan</th>
               <th className="px-4 py-3">Wilayah</th>
@@ -581,11 +592,11 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {activities.map((a) => (
+            {activities.slice((actPage - 1) * 20, actPage * 20).map((a) => (
               <tr key={a.id}>
                 <td className="px-4 py-3">
                   <p className="font-semibold text-[#081B3A]">{a.title}</p>
-                  <p className="text-[#64748B] font-mono-tabular">{a.activityDate}</p>
+                  <p className="text-[#475569] font-mono-tabular">{a.activityDate}</p>
                 </td>
                 <td className="px-4 py-3">{a.region}</td>
                 <td className="px-4 py-3">
@@ -628,9 +639,11 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                   </button>
                   <button
                     type="button"
+                    disabled={deletingActId === a.id}
                     onClick={async () => {
-                      if (!user || !role) return;
+                      if (!user || !role || deletingActId) return;
                       setErrorMsg('');
+                      setDeletingActId(a.id);
                       try {
                         await softDeleteSocialActivity(a, {
                           uid: user.uid,
@@ -643,17 +656,25 @@ export function AdminSocialPage({ onDatabaseMutated }: { onDatabaseMutated: () =
                         setErrorMsg(
                           err instanceof Error ? err.message : 'Gagal menghapus kegiatan sosial.'
                         );
+                      } finally {
+                        setDeletingActId(null);
                       }
                     }}
-                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
+                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline disabled:opacity-60"
                   >
-                    Hapus
+                    {deletingActId === a.id ? 'Menghapus...' : 'Hapus'}
                   </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        <AdminPaginationBar
+          totalItems={activities.length}
+          pageSize={20}
+          currentPage={actPage}
+          onPageChange={setActPage}
+        />
       </div>
     </div>
   );
@@ -668,6 +689,7 @@ export function AdminAuthorsPage() {
   const [roleTitle, setRoleTitle] = useState('');
   const [bio, setBio] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => setAuthors(await fetchAuthors());
@@ -784,7 +806,7 @@ export function AdminAuthorsPage() {
 
       <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-x-auto">
         <table className="w-full min-w-[560px] text-left text-xs">
-          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
+          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#475569]">
             <tr>
               <th className="px-4 py-3">Nama</th>
               <th className="px-4 py-3">Jabatan</th>
@@ -797,7 +819,7 @@ export function AdminAuthorsPage() {
               <tr key={a.id}>
                 <td className="px-4 py-3 font-semibold text-[#081B3A]">{a.name}</td>
                 <td className="px-4 py-3">{a.roleTitle}</td>
-                <td className="px-4 py-3 font-mono-tabular text-[#64748B]">/{a.slug}</td>
+                <td className="px-4 py-3 font-mono-tabular text-[#475569]">/{a.slug}</td>
                 <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                   <button
                     type="button"
@@ -815,9 +837,11 @@ export function AdminAuthorsPage() {
                   {can('manage_settings') && (
                     <button
                       type="button"
+                      disabled={deletingId === a.id}
                       onClick={async () => {
-                        if (!user || !role) return;
+                        if (!user || !role || deletingId) return;
                         setErrorMsg('');
+                        setDeletingId(a.id);
                         try {
                           await deleteAuthor(a.id, a.name, {
                             uid: user.uid,
@@ -829,11 +853,13 @@ export function AdminAuthorsPage() {
                           setErrorMsg(
                             err instanceof Error ? err.message : 'Gagal menghapus penulis.'
                           );
+                        } finally {
+                          setDeletingId(null);
                         }
                       }}
-                      className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
+                      className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline disabled:opacity-60"
                     >
-                      Hapus
+                      {deletingId === a.id ? 'Menghapus...' : 'Hapus'}
                     </button>
                   )}
                 </td>
@@ -856,6 +882,7 @@ export function AdminStaffPage() {
   const [division, setDivision] = useState('Meja Redaksi');
   const [orderIndex, setOrderIndex] = useState(1);
   const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const load = async () => setStaff(await fetchStaffMembers(true));
@@ -967,7 +994,7 @@ export function AdminStaffPage() {
 
       <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-x-auto">
         <table className="w-full min-w-[520px] text-left text-xs">
-          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
+          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#475569]">
             <tr>
               <th className="px-4 py-3">Nama</th>
               <th className="px-4 py-3">Jabatan</th>
@@ -996,9 +1023,11 @@ export function AdminStaffPage() {
                   </button>
                   <button
                     type="button"
+                    disabled={deletingId === m.id}
                     onClick={async () => {
-                      if (!user || !role) return;
+                      if (!user || !role || deletingId) return;
                       setErrorMsg('');
+                      setDeletingId(m.id);
                       try {
                         await deleteStaffMember(m.id, {
                           uid: user.uid,
@@ -1016,11 +1045,13 @@ export function AdminStaffPage() {
                         setErrorMsg(
                           err instanceof Error ? err.message : 'Gagal menghapus personel redaksi.'
                         );
+                      } finally {
+                        setDeletingId(null);
                       }
                     }}
-                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
+                    className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline disabled:opacity-60"
                   >
-                    Hapus
+                    {deletingId === m.id ? 'Menghapus...' : 'Hapus'}
                   </button>
                 </td>
               </tr>
@@ -1042,6 +1073,7 @@ export function AdminContentPagesEditor() {
   const [contentHtml, setContentHtml] = useState('<p></p>');
   const [savedMsg, setSavedMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -1057,10 +1089,22 @@ export function AdminContentPagesEditor() {
     });
   }, []);
 
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
   const handleSelect = (slug: string) => {
     setSelectedSlug(slug);
     setSavedMsg('');
     setErrorMsg('');
+    setDirty(false);
     const found = pages.find((p) => p.slug === slug);
     if (found) {
       setTitle(found.title);
@@ -1085,6 +1129,7 @@ export function AdminContentPagesEditor() {
         },
         { uid: user.uid, email: user.email ?? '', role }
       );
+      setDirty(false);
       setSavedMsg('Halaman statis berhasil diperbarui.');
       setPages(await fetchAllContentPages());
     } catch (err) {
@@ -1096,21 +1141,26 @@ export function AdminContentPagesEditor() {
 
   return (
     <div className="bg-white border border-slate-200 rounded-md p-5 space-y-4">
-      <div className="flex flex-wrap gap-2 pb-3 border-b border-slate-200">
-        {pages.map((p) => (
-          <button
-            key={p.slug}
-            type="button"
-            onClick={() => handleSelect(p.slug)}
-            className={`px-3 py-1.5 text-xs font-semibold rounded border ${
-              selectedSlug === p.slug
-                ? 'bg-[#081B3A] text-white border-[#081B3A]'
-                : 'bg-white text-[#172033] border-slate-300'
-            }`}
-          >
-            /{p.slug}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+        <div className="flex flex-wrap gap-2">
+          {pages.map((p) => (
+            <button
+              key={p.slug}
+              type="button"
+              onClick={() => handleSelect(p.slug)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded border ${
+                selectedSlug === p.slug
+                  ? 'bg-[#081B3A] text-white border-[#081B3A]'
+                  : 'bg-white text-[#172033] border-slate-300'
+              }`}
+            >
+              /{p.slug}
+            </button>
+          ))}
+        </div>
+        {dirty && (
+          <span className="text-xs text-amber-700 font-medium">Perubahan belum disimpan</span>
+        )}
       </div>
 
       {errorMsg && (
@@ -1128,7 +1178,10 @@ export function AdminContentPagesEditor() {
         <input
           type="text"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            setDirty(true);
+          }}
           placeholder="Judul halaman"
           className="w-full px-3 py-2 border border-slate-300 rounded text-sm font-semibold"
           required
@@ -1136,11 +1189,20 @@ export function AdminContentPagesEditor() {
         <input
           type="text"
           value={subtitle}
-          onChange={(e) => setSubtitle(e.target.value)}
+          onChange={(e) => {
+            setSubtitle(e.target.value);
+            setDirty(true);
+          }}
           placeholder="Subjudul"
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
-        <TiptapEditor valueHtml={contentHtml} onChange={(html) => setContentHtml(html)} />
+        <TiptapEditor
+          valueHtml={contentHtml}
+          onChange={(html) => {
+            setContentHtml(html);
+            setDirty(true);
+          }}
+        />
         <button
           type="submit"
           disabled={submitting}
@@ -1184,6 +1246,7 @@ export function AdminUsersRbacPage() {
   const [submitting, setSubmitting] = useState(false);
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
   const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
+  const [usersPage, setUsersPage] = useState(1);
   const [errorMsg, setErrorMsg] = useState('');
   const [createdNotice, setCreatedNotice] = useState<{
     username: string;
@@ -1192,7 +1255,11 @@ export function AdminUsersRbacPage() {
     role: StaffRole;
   } | null>(null);
 
-  const load = async () => setRoles(await fetchRoleAssignments());
+  const load = async () => {
+    const next = await fetchRoleAssignments();
+    setRoles(next);
+    setUsersPage((p) => Math.min(p, Math.max(1, Math.ceil(next.length / 20))));
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -1449,7 +1516,7 @@ export function AdminUsersRbacPage() {
                 </>
               )}
             </select>
-            <p className="text-[11px] text-[#64748B] mt-1">
+            <p className="text-[11px] text-[#475569] mt-1">
               {ROLE_TIER_DESCRIPTIONS[assignedRole]}
             </p>
           </div>
@@ -1471,7 +1538,7 @@ export function AdminUsersRbacPage() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[540px] text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 uppercase text-[#64748B]">
+              <thead className="bg-slate-50 border-b border-slate-200 uppercase text-[#475569]">
                 <tr>
                   <th className="px-4 py-3">Pengguna</th>
                   <th className="px-4 py-3">Tingkatan</th>
@@ -1481,12 +1548,12 @@ export function AdminUsersRbacPage() {
               <tbody className="divide-y divide-slate-200">
                 {roles.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="px-4 py-8 text-center text-[#64748B]">
+                    <td colSpan={3} className="px-4 py-8 text-center text-[#475569]">
                       Belum ada pengguna tambahan terdaftar.
                     </td>
                   </tr>
                 ) : (
-                  roles.map((r) => {
+                  roles.slice((usersPage - 1) * 20, usersPage * 20).map((r) => {
                     const isSelf = r.uid === user?.uid;
                     const canManageTarget = !isSelf && can('manage_users', { targetRole: r.role });
                     const loginDisplay = r.username || extractUsernameDisplay(r.email);
@@ -1501,7 +1568,7 @@ export function AdminUsersRbacPage() {
                               </span>
                             )}
                           </p>
-                          <p className="text-[#64748B] font-mono-tabular">{loginDisplay}</p>
+                          <p className="text-[#475569] font-mono-tabular">{loginDisplay}</p>
                         </td>
                         <td className="px-4 py-3">
                           {canManageTarget ? (
@@ -1598,6 +1665,12 @@ export function AdminUsersRbacPage() {
               </tbody>
             </table>
           </div>
+          <AdminPaginationBar
+            totalItems={roles.length}
+            pageSize={20}
+            currentPage={usersPage}
+            onPageChange={setUsersPage}
+          />
         </div>
       </div>
     </div>
@@ -1610,9 +1683,15 @@ export function AdminSeoRedirectsPage() {
   const [fromSlug, setFromSlug] = useState('');
   const [toSlug, setToSlug] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [redirectsPage, setRedirectsPage] = useState(1);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const load = async () => setRedirects(await fetchRedirects());
+  const load = async () => {
+    const next = await fetchRedirects();
+    setRedirects(next);
+    setRedirectsPage((p) => Math.min(p, Math.max(1, Math.ceil(next.length / 20))));
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -1637,6 +1716,26 @@ export function AdminSeoRedirectsPage() {
       setSubmitting(false);
     }
   };
+
+  const handleDelete = async (ruleId: string) => {
+    if (!user || !role || deletingId) return;
+    setErrorMsg('');
+    setDeletingId(ruleId);
+    try {
+      await deleteRedirectRule(ruleId, {
+        uid: user.uid,
+        email: user.email ?? '',
+        role,
+      });
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus redirect.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const paginatedRedirects = redirects.slice((redirectsPage - 1) * 20, redirectsPage * 20);
 
   return (
     <div className="space-y-6">
@@ -1667,12 +1766,13 @@ export function AdminSeoRedirectsPage() {
         >
           <h3 className="font-sans-ui text-sm font-bold text-[#081B3A]">Tambah Redirect 301</h3>
           {errorMsg && (
-            <div className="p-2.5 bg-red-50 border border-red-200 text-[#B52335] rounded">
+            <div role="alert" className="p-2.5 bg-red-50 border border-red-200 text-[#B52335] rounded">
               {errorMsg}
             </div>
           )}
           <input
             type="text"
+            aria-label="Slug lama"
             value={fromSlug}
             onChange={(e) => setFromSlug(e.target.value)}
             placeholder="slug-lama"
@@ -1681,6 +1781,7 @@ export function AdminSeoRedirectsPage() {
           />
           <input
             type="text"
+            aria-label="Slug tujuan baru"
             value={toSlug}
             onChange={(e) => setToSlug(e.target.value)}
             placeholder="slug-baru"
@@ -1696,41 +1797,50 @@ export function AdminSeoRedirectsPage() {
           </button>
         </form>
 
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-x-auto">
-          <table className="w-full min-w-[540px] text-left text-xs">
-            <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
-              <tr>
-                <th className="px-4 py-3">Slug Lama</th>
-                <th className="px-4 py-3">Tujuan</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {redirects.map((r) => (
-                <tr key={r.id}>
-                  <td className="px-4 py-3 font-mono-tabular">/berita/{r.fromSlug}</td>
-                  <td className="px-4 py-3 font-mono-tabular text-[#081B3A]">/berita/{r.toSlug}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!user || !role) return;
-                        await deleteRedirectRule(r.id, {
-                          uid: user.uid,
-                          email: user.email ?? '',
-                          role,
-                        });
-                        await load();
-                      }}
-                      className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline"
-                    >
-                      Hapus
-                    </button>
-                  </td>
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] text-left text-xs">
+              <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#475569]">
+                <tr>
+                  <th className="px-4 py-3">Slug Lama</th>
+                  <th className="px-4 py-3">Tujuan</th>
+                  <th className="px-4 py-3 text-right">Aksi</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {paginatedRedirects.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="px-4 py-8 text-center text-[#475569]">
+                      Belum ada aturan redirect terdaftar.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedRedirects.map((r) => (
+                    <tr key={r.id}>
+                      <td className="px-4 py-3 font-mono-tabular">/berita/{r.fromSlug}</td>
+                      <td className="px-4 py-3 font-mono-tabular text-[#081B3A]">/berita/{r.toSlug}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          disabled={deletingId === r.id}
+                          onClick={() => void handleDelete(r.id)}
+                          className="inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded text-[#B52335] font-semibold hover:bg-red-50 hover:underline disabled:opacity-50"
+                        >
+                          {deletingId === r.id ? 'Menghapus...' : 'Hapus'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <AdminPaginationBar
+            totalItems={redirects.length}
+            pageSize={20}
+            currentPage={redirectsPage}
+            onPageChange={setRedirectsPage}
+          />
         </div>
       </div>
     </div>
@@ -1740,15 +1850,35 @@ export function AdminSeoRedirectsPage() {
 export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: () => void }) {
   const { user, role } = useAuth();
   const [form, setForm] = useState<SiteSetting | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    fetchSiteSettings().then(setForm);
+    fetchSiteSettings().then((data) => {
+      setForm(data);
+      setDirty(false);
+    });
   }, []);
 
+  useEffect(() => {
+    if (!dirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirty]);
+
   if (!form) return null;
+
+  const updateField = <K extends keyof SiteSetting>(key: K, value: SiteSetting[K]) => {
+    setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
+    setDirty(true);
+    setSavedMsg('');
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1766,6 +1896,7 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
         { id: 'global', ...parsed.data },
         { uid: user.uid, email: user.email ?? '', role }
       );
+      setDirty(false);
       setSavedMsg('Pengaturan global berhasil disimpan.');
       onDatabaseMutated();
     } catch (err) {
@@ -1780,79 +1911,107 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
       onSubmit={handleSave}
       className="bg-white border border-slate-200 rounded-md p-6 max-w-2xl space-y-4 text-xs"
     >
-      <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
-        Pengaturan Identitas Situs
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
+          Pengaturan Identitas Situs
+        </h2>
+        {dirty && (
+          <span className="text-[11px] font-medium text-[#B45309]">
+            • Perubahan belum disimpan
+          </span>
+        )}
+      </div>
       {errorMsg && (
         <p role="alert" className="p-2.5 bg-red-50 border border-red-200 text-[#B52335] rounded">
           {errorMsg}
         </p>
       )}
       {savedMsg && (
-        <p className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded">
+        <p role="status" className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded">
           {savedMsg}
         </p>
       )}
       <div>
-        <label className="block font-semibold mb-1">Nama Situs</label>
+        <label htmlFor="setting-site-name" className="block font-semibold mb-1">
+          Nama Situs
+        </label>
         <input
+          id="setting-site-name"
           type="text"
           value={form.siteName}
-          onChange={(e) => setForm({ ...form, siteName: e.target.value })}
+          onChange={(e) => updateField('siteName', e.target.value)}
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
       </div>
       <div>
-        <label className="block font-semibold mb-1">Tagline Topbar</label>
+        <label htmlFor="setting-tagline" className="block font-semibold mb-1">
+          Tagline Topbar
+        </label>
         <input
+          id="setting-tagline"
           type="text"
           value={form.tagline}
-          onChange={(e) => setForm({ ...form, tagline: e.target.value })}
+          onChange={(e) => updateField('tagline', e.target.value)}
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
       </div>
       <div>
-        <label className="block font-semibold mb-1">Deskripsi Portal</label>
+        <label htmlFor="setting-description" className="block font-semibold mb-1">
+          Deskripsi Portal
+        </label>
         <textarea
+          id="setting-description"
           rows={2}
           value={form.description}
-          onChange={(e) => setForm({ ...form, description: e.target.value })}
+          onChange={(e) => updateField('description', e.target.value)}
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
       </div>
       <div>
-        <label className="block font-semibold mb-1">Nama Badan Hukum / Organisasi</label>
+        <label htmlFor="setting-org-name" className="block font-semibold mb-1">
+          Nama Badan Hukum / Organisasi
+        </label>
         <input
+          id="setting-org-name"
           type="text"
           value={form.organizationName || ''}
-          onChange={(e) => setForm({ ...form, organizationName: e.target.value })}
+          onChange={(e) => updateField('organizationName', e.target.value)}
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
       </div>
       <div>
-        <label className="block font-semibold mb-1">Alamat Kantor</label>
+        <label htmlFor="setting-address" className="block font-semibold mb-1">
+          Alamat Kantor
+        </label>
         <input
+          id="setting-address"
           type="text"
           value={form.contactAddress || ''}
-          onChange={(e) => setForm({ ...form, contactAddress: e.target.value })}
+          onChange={(e) => updateField('contactAddress', e.target.value)}
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
       </div>
       <div>
-        <label className="block font-semibold mb-1">Telepon Resmi</label>
+        <label htmlFor="setting-phone" className="block font-semibold mb-1">
+          Telepon Resmi
+        </label>
         <input
+          id="setting-phone"
           type="text"
           value={form.contactPhone || ''}
-          onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+          onChange={(e) => updateField('contactPhone', e.target.value)}
           className="w-full px-3 py-2 border border-slate-300 rounded font-mono-tabular"
         />
       </div>
       <div>
-        <label className="block font-semibold mb-1">Teks Copyright Footer</label>
+        <label htmlFor="setting-copyright" className="block font-semibold mb-1">
+          Teks Copyright Footer
+        </label>
         <input
+          id="setting-copyright"
           type="text"
           value={form.copyrightText}
-          onChange={(e) => setForm({ ...form, copyrightText: e.target.value })}
+          onChange={(e) => updateField('copyrightText', e.target.value)}
           className="w-full px-3 py-2 border border-slate-300 rounded"
         />
       </div>
@@ -1860,7 +2019,7 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
         <input
           type="checkbox"
           checked={form.breakingBannerEnabled}
-          onChange={(e) => setForm({ ...form, breakingBannerEnabled: e.target.checked })}
+          onChange={(e) => updateField('breakingBannerEnabled', e.target.checked)}
         />
         <span>Aktifkan news ticker otomatis berita terbaru &amp; Breaking News</span>
       </label>
@@ -1877,101 +2036,166 @@ export function AdminSettingsPage({ onDatabaseMutated }: { onDatabaseMutated: ()
 
 export function AdminMessagesPage() {
   const [messages, setMessages] = useState<ContactMessage[]>([]);
-  const load = async () => setMessages(await fetchContactMessages());
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [msgPage, setMsgPage] = useState(1);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const load = async () => {
+    const next = await fetchContactMessages();
+    setMessages(next);
+    setMsgPage((p) => Math.min(p, Math.max(1, Math.ceil(next.length / 20))));
+  };
   useEffect(() => {
     void load();
   }, []);
 
+  const handleStatusChange = async (
+    messageId: string,
+    nextStatus: ContactMessage['status']
+  ) => {
+    if (updatingId) return;
+    setErrorMsg('');
+    setUpdatingId(messageId);
+    try {
+      await updateContactMessageStatus(messageId, nextStatus);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui status pesan.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const paginatedMessages = messages.slice((msgPage - 1) * 20, msgPage * 20);
+
   return (
-    <div className="bg-white border border-slate-200 rounded-md overflow-x-auto">
-      <table className="w-full min-w-[560px] text-left text-xs">
-        <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
-          <tr>
-            <th className="px-4 py-3">Pengirim</th>
-            <th className="px-4 py-3">Subjek &amp; Pesan</th>
-            <th className="px-4 py-3">Status</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-200">
-          {messages.length === 0 ? (
-            <tr>
-              <td colSpan={3} className="px-4 py-8 text-center text-[#64748B]">
-                Belum ada pesan masuk.
-              </td>
-            </tr>
-          ) : (
-            messages.map((m) => (
-              <tr key={m.id}>
-                <td className="px-4 py-3 align-top">
-                  <p className="font-semibold text-[#081B3A]">{m.name}</p>
-                  <p className="text-[#64748B] font-mono-tabular">{m.email}</p>
-                </td>
-                <td className="px-4 py-3 align-top max-w-md">
-                  <p className="font-semibold text-[#172033]">{m.subject}</p>
-                  <p className="text-[#64748B] mt-1">{m.message}</p>
-                </td>
-                <td className="px-4 py-3 align-top">
-                  <select
-                    aria-label="Status pesan"
-                    value={m.status}
-                    onChange={async (e) => {
-                      await updateContactMessageStatus(
-                        m.id,
-                        e.target.value as ContactMessage['status']
-                      );
-                      await load();
-                    }}
-                    className="px-2 py-1 border border-slate-300 rounded bg-white"
-                  >
-                    <option value="NEW">NEW</option>
-                    <option value="READ">READ</option>
-                    <option value="ARCHIVED">ARCHIVED</option>
-                  </select>
-                </td>
+    <div className="space-y-3">
+      {errorMsg && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 text-[#B52335] text-xs rounded">
+          {errorMsg}
+        </div>
+      )}
+      <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] text-left text-xs">
+            <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#475569]">
+              <tr>
+                <th className="px-4 py-3">Pengirim</th>
+                <th className="px-4 py-3">Subjek &amp; Pesan</th>
+                <th className="px-4 py-3">Status</th>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {paginatedMessages.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="px-4 py-8 text-center text-[#475569]">
+                    Belum ada pesan masuk.
+                  </td>
+                </tr>
+              ) : (
+                paginatedMessages.map((m) => (
+                  <tr key={m.id}>
+                    <td className="px-4 py-3 align-top">
+                      <p className="font-semibold text-[#081B3A]">{m.name}</p>
+                      <p className="text-[#475569] font-mono-tabular">{m.email}</p>
+                    </td>
+                    <td className="px-4 py-3 align-top max-w-md">
+                      <p className="font-semibold text-[#172033]">{m.subject}</p>
+                      <p className="text-[#475569] mt-1">{m.message}</p>
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <select
+                        aria-label={`Status pesan dari ${m.name}`}
+                        disabled={updatingId === m.id}
+                        value={m.status}
+                        onChange={(e) =>
+                          void handleStatusChange(
+                            m.id,
+                            e.target.value as ContactMessage['status']
+                          )
+                        }
+                        className="px-2 py-1 border border-slate-300 rounded bg-white disabled:opacity-60"
+                      >
+                        <option value="NEW">NEW</option>
+                        <option value="READ">READ</option>
+                        <option value="ARCHIVED">ARCHIVED</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        <AdminPaginationBar
+          totalItems={messages.length}
+          pageSize={20}
+          currentPage={msgPage}
+          onPageChange={setMsgPage}
+        />
+      </div>
     </div>
   );
 }
 
 export function AdminAuditLogPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [logPage, setLogPage] = useState(1);
+
   useEffect(() => {
-    fetchAuditLogs().then(setLogs);
+    fetchAuditLogs().then((next) => {
+      setLogs(next);
+      setLogPage(1);
+    });
   }, []);
 
+  const paginatedLogs = logs.slice((logPage - 1) * 20, logPage * 20);
+
   return (
-    <div className="bg-white border border-slate-200 rounded-md overflow-x-auto">
-      <table className="w-full min-w-[640px] text-left text-xs">
-        <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#64748B]">
-          <tr>
-            <th className="px-4 py-3">Waktu (WIB)</th>
-            <th className="px-4 py-3">Aktor</th>
-            <th className="px-4 py-3">Aksi</th>
-            <th className="px-4 py-3">Ringkasan</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-200">
-          {logs.map((log) => (
-            <tr key={log.id}>
-              <td className="px-4 py-3 font-mono-tabular whitespace-nowrap text-[#64748B]">
-                {formatWibDate(log.createdAt, { includeTime: true })}
-              </td>
-              <td className="px-4 py-3">
-                <span className="font-medium text-[#081B3A]">{log.actorEmail}</span>
-                <span className="block text-[11px] font-mono-tabular text-[#64748B]">
-                  {log.actorRole}
-                </span>
-              </td>
-              <td className="px-4 py-3 font-mono-tabular font-semibold">{log.action}</td>
-              <td className="px-4 py-3 text-[#172033]">{log.summary}</td>
+    <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-left text-xs">
+          <thead className="bg-[#F4F5F7] border-b border-slate-200 uppercase text-[#475569]">
+            <tr>
+              <th className="px-4 py-3">Waktu (WIB)</th>
+              <th className="px-4 py-3">Aktor</th>
+              <th className="px-4 py-3">Aksi</th>
+              <th className="px-4 py-3">Ringkasan</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {paginatedLogs.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-4 py-8 text-center text-[#475569]">
+                  Belum ada catatan audit.
+                </td>
+              </tr>
+            ) : (
+              paginatedLogs.map((log) => (
+                <tr key={log.id}>
+                  <td className="px-4 py-3 font-mono-tabular whitespace-nowrap text-[#475569]">
+                    {formatWibDate(log.createdAt, { includeTime: true })}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="font-medium text-[#081B3A]">{log.actorEmail}</span>
+                    <span className="block text-[11px] font-mono-tabular text-[#475569]">
+                      {log.actorRole}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 font-mono-tabular font-semibold">{log.action}</td>
+                  <td className="px-4 py-3 text-[#172033]">{log.summary}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      <AdminPaginationBar
+        totalItems={logs.length}
+        pageSize={20}
+        currentPage={logPage}
+        onPageChange={setLogPage}
+      />
     </div>
   );
 }
@@ -2021,19 +2245,19 @@ export function AdminAccountSecurityPage() {
         <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">Profil Sesi Aktif</h2>
         <div className="space-y-2 pt-1">
           <div>
-            <p className="text-[#64748B]">Nama Tampilan</p>
+            <p className="text-[#475569]">Nama Tampilan</p>
             <p className="font-semibold text-[#081B3A] text-sm">
               {user?.displayName || 'Pengelola Redaksi'}
             </p>
           </div>
           <div>
-            <p className="text-[#64748B]">Username / Email Login</p>
+            <p className="text-[#475569]">Username / Email Login</p>
             <p className="font-mono-tabular font-semibold text-[#081B3A]">
               {displayLoginIdentifier || user?.email}
             </p>
           </div>
           <div>
-            <p className="text-[#64748B]">Tingkatan Peran</p>
+            <p className="text-[#475569]">Tingkatan Peran</p>
             <p className="inline-block mt-0.5 px-2 py-0.5 rounded bg-[#081B3A] text-[#C8A45D] font-mono-tabular font-bold">
               {role}
             </p>
