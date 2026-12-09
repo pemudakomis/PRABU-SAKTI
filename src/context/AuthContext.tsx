@@ -22,6 +22,7 @@ import {
 } from '../lib/editorial';
 import {
   claimSuperAdminBootstrap,
+  ensureBootstrapPublicClaimed,
   fetchBootstrapStatus,
   recordAuditLog,
 } from '../services/firestoreService';
@@ -150,24 +151,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [setupCodeRequired, setSetupCodeRequired] = useState(false);
 
   const refreshBootstrapStatus = useCallback(async () => {
-    try {
-      const status = await fetchBootstrapStatus();
-      setBootstrapClaimed(status.claimed);
-    } catch {
-      setBootstrapClaimed(false);
-    }
-
+    let serverClaimed = false;
     try {
       const res = await fetch('/api/auth/setup-status');
       const contentType = res.headers.get('content-type') || '';
       if (res.ok && contentType.includes('application/json')) {
-        const payload = (await res.json()) as { setupCodeRequired?: boolean };
+        const payload = (await res.json()) as {
+          setupCodeRequired?: boolean;
+          bootstrapClaimed?: boolean;
+        };
         setSetupCodeRequired(Boolean(payload.setupCodeRequired));
+        serverClaimed = Boolean(payload.bootstrapClaimed);
       } else {
         setSetupCodeRequired(false);
       }
     } catch {
       setSetupCodeRequired(false);
+    }
+
+    if (serverClaimed) {
+      setBootstrapClaimed(true);
+      return;
+    }
+
+    try {
+      const status = await fetchBootstrapStatus();
+      setBootstrapClaimed(status.claimed);
+    } catch {
+      setBootstrapClaimed(false);
     }
   }, []);
 
@@ -187,6 +198,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const resolvedRole = await resolveUserStaffRole(firebaseUser.uid);
         setRole(resolvedRole);
+        if (resolvedRole === 'SUPER_ADMIN') {
+          setBootstrapClaimed(true);
+          void ensureBootstrapPublicClaimed();
+        }
       } catch {
         setRole(null);
       } finally {
@@ -289,6 +304,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setUser(cred.user);
     setRole(resolvedRole);
+    if (resolvedRole === 'SUPER_ADMIN') {
+      setBootstrapClaimed(true);
+      void ensureBootstrapPublicClaimed();
+    }
     void syncUserProfileSafe(cred.user);
 
     await recordAuditLog({

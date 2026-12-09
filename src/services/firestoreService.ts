@@ -15,7 +15,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   detectRedirectLoop,
   estimateReadingTimeMinutes,
@@ -1334,6 +1334,21 @@ export async function deleteMediaItem(
   actor: { uid: string; email: string; role: StaffRole }
 ): Promise<void> {
   try {
+    if (item.url.startsWith('https://res.cloudinary.com/') && auth.currentUser) {
+      try {
+        const token = await auth.currentUser.getIdToken();
+        await fetch('/api/validate-media', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ action: 'destroy', url: item.url }),
+        });
+      } catch {
+        // Non-blocking remote cleanup; proceed with Firestore media catalog delete
+      }
+    }
     await deleteDoc(doc(db, 'media', item.id));
     await recordAuditLog({
       actorUid: actor.uid,
@@ -1598,17 +1613,57 @@ export async function fetchBootstrapStatus(): Promise<{
   ownerUid?: string;
 }> {
   try {
-    const snap = await getDoc(doc(db, 'system', 'bootstrap'));
-    if (!snap.exists()) {
-      return { claimed: false };
+    if (auth.currentUser) {
+      const privSnap = await getDoc(doc(db, 'system', 'bootstrap'));
+      if (privSnap.exists()) {
+        const data = privSnap.data();
+        return {
+          claimed: Boolean(data.claimed),
+          ownerUid: data.ownerUid ? String(data.ownerUid) : undefined,
+        };
+      }
     }
-    const data = snap.data();
-    return {
-      claimed: Boolean(data.claimed),
-      ownerUid: data.ownerUid ? String(data.ownerUid) : undefined,
-    };
   } catch {
-    return { claimed: false };
+    // Fall through to public flag / API check
+  }
+
+  try {
+    const pubSnap = await getDoc(doc(db, 'system', 'bootstrapPublic'));
+    if (pubSnap.exists() && pubSnap.data().claimed === true) {
+      return { claimed: true };
+    }
+  } catch {
+    // Fall through to server endpoint
+  }
+
+  try {
+    const res = await fetch('/api/auth/setup-status');
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const payload = (await res.json()) as { bootstrapClaimed?: boolean };
+      if (payload.bootstrapClaimed === true) {
+        return { claimed: true };
+      }
+    }
+  } catch {
+    // Ignore
+  }
+
+  return { claimed: false };
+}
+
+export async function ensureBootstrapPublicClaimed(): Promise<void> {
+  try {
+    const pubRef = doc(db, 'system', 'bootstrapPublic');
+    const pubSnap = await getDoc(pubRef);
+    if (!pubSnap.exists()) {
+      await setDoc(pubRef, {
+        claimed: true,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking backfill for pre-existing databases
   }
 }
 
@@ -1623,6 +1678,10 @@ export async function claimSuperAdminBootstrap(params: {
     batch.set(doc(db, 'system', 'bootstrap'), {
       claimed: true,
       ownerUid: params.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'system', 'bootstrapPublic'), {
+      claimed: true,
       createdAt: serverTimestamp(),
     });
     batch.set(doc(db, 'roles', params.uid), {

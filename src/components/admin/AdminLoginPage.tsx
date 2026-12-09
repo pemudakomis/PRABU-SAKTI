@@ -41,6 +41,7 @@ export function AdminLoginPage() {
   // Reset password state
   const [showResetBox, setShowResetBox] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
+  const [manualLoginMode, setManualLoginMode] = useState(false);
 
   useDocumentSeo({
     title: 'Masuk Redaksi — PRABU SAKTI',
@@ -189,7 +190,7 @@ export function AdminLoginPage() {
                 <span>Keluar &amp; Ganti Akun</span>
               </button>
             </div>
-          ) : bootstrapClaimed === false ? (
+          ) : bootstrapClaimed === false && !manualLoginMode ? (
             <form onSubmit={handleSetupSubmit} className="space-y-4" noValidate>
               <div className="p-3.5 bg-[#F4F5F7] border border-[#C8A45D]/40 rounded text-xs text-[#172033] flex items-start gap-2.5">
                 <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#081B3A]" />
@@ -332,9 +333,38 @@ export function AdminLoginPage() {
                 <UserPlus className="h-4 w-4 text-[#C8A45D]" aria-hidden="true" />
                 <span>{loading ? 'Menyimpan Akun Super Admin...' : 'Buat Akun Super Admin & Masuk'}</span>
               </button>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg('');
+                    setInfoMsg('');
+                    setManualLoginMode(true);
+                  }}
+                  className="text-xs font-medium text-[#081B3A] hover:underline"
+                >
+                  Sudah memiliki akun redaksi? Masuk dengan username/email
+                </button>
+              </div>
             </form>
           ) : (
             <div className="space-y-4">
+              {bootstrapClaimed === false && (
+                <div className="text-right">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg('');
+                      setInfoMsg('');
+                      setManualLoginMode(false);
+                    }}
+                    className="text-xs font-medium text-[#081B3A] hover:underline"
+                  >
+                    ← Kembali ke Aktivasi Super Admin Pertama
+                  </button>
+                </div>
+              )}
               <form onSubmit={handleLoginSubmit} className="space-y-4" noValidate>
                 <p className="text-xs text-[#64748B] leading-relaxed">
                   Masuk menggunakan username atau email dan password akun redaksi yang terdaftar.

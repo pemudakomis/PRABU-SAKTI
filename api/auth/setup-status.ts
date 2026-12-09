@@ -1,5 +1,5 @@
 import {
-  getAuthSetupStatus,
+  getAuthSetupStatusServer,
   sendJson,
   type NodeHttpRequestLike,
   type NodeHttpResponseLike,
@@ -11,5 +11,6 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
     sendJson(res, 405, { ok: false, error: 'Method not allowed' });
     return;
   }
-  sendJson(res, 200, getAuthSetupStatus());
+  const status = await getAuthSetupStatusServer();
+  sendJson(res, 200, status);
 }

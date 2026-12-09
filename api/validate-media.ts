@@ -1,4 +1,5 @@
 import {
+  destroyMediaAssetServer,
   getClientIp,
   getHeaderValue,
   readJsonBody,
@@ -15,6 +16,9 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
   }
   const body = await readJsonBody(req);
   const authHeader = getHeaderValue(req.headers, 'authorization') || undefined;
-  const result = await validateMediaPayload(body, getClientIp(req), authHeader);
+  const result =
+    body?.action === 'destroy'
+      ? await destroyMediaAssetServer(body, getClientIp(req), authHeader)
+      : await validateMediaPayload(body, getClientIp(req), authHeader);
   sendJson(res, result.status, result.body);
 }

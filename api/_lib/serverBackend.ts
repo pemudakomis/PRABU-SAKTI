@@ -213,18 +213,53 @@ export function getClientIp(req: NodeHttpRequestLike): string {
   return req.socket?.remoteAddress || 'unknown';
 }
 
+export function isTrustedOriginHost(hostHeader: string, extraAllowedHostsEnv?: string): boolean {
+  const cleaned = hostHeader.split(',')[0]?.trim().toLowerCase() ?? '';
+  if (!cleaned || !/^[a-z0-9.\-:[\]]{1,120}$/.test(cleaned)) return false;
+  const hostNoPort = cleaned.startsWith('[')
+    ? cleaned.replace(/\]:\d+$/, ']')
+    : cleaned.split(':')[0] ?? '';
+  if (
+    hostNoPort === 'localhost' ||
+    hostNoPort === '127.0.0.1' ||
+    hostNoPort === '[::1]' ||
+    hostNoPort.endsWith('.vercel.app') ||
+    hostNoPort.endsWith('.run.app') ||
+    hostNoPort === 'prabusakti.id' ||
+    hostNoPort.endsWith('.prabusakti.id') ||
+    hostNoPort === 'prabusakti.com' ||
+    hostNoPort.endsWith('.prabusakti.com')
+  ) {
+    return true;
+  }
+  const extraRaw = extraAllowedHostsEnv ?? process.env.ALLOWED_HOSTS ?? '';
+  const extras = extraRaw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return extras.includes(hostNoPort);
+}
+
 export function getRequestOrigin(req: NodeHttpRequestLike, fallbackPort = 3000): string {
   const configured = process.env.APP_URL || process.env.VITE_SITE_URL;
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured.replace(/\/$/, '');
   }
   const protoHeader = getHeaderValue(req.headers, 'x-forwarded-proto');
-  const proto = protoHeader.split(',')[0]?.trim() || req.protocol || 'http';
-  const host =
+  const protoRaw = protoHeader.split(',')[0]?.trim().toLowerCase() || req.protocol || 'http';
+  const proto = protoRaw === 'https' ? 'https' : 'http';
+  const rawHost =
     getHeaderValue(req.headers, 'x-forwarded-host') ||
     getHeaderValue(req.headers, 'host') ||
-    `localhost:${fallbackPort}`;
-  return `${proto}://${host}`;
+    '';
+  const candidateHost = rawHost.split(',')[0]?.trim() || '';
+  if (isTrustedOriginHost(candidateHost)) {
+    return `${proto}://${candidateHost}`;
+  }
+  if (process.env.VERCEL === '1' || process.env.VERCEL_ENV === 'production') {
+    return 'https://prabusakti.vercel.app';
+  }
+  return `http://localhost:${fallbackPort}`;
 }
 
 export async function readJsonBody(req: NodeHttpRequestLike): Promise<Record<string, unknown>> {
@@ -313,17 +348,77 @@ export function sendText(
   res.end?.(body);
 }
 
-export function getAuthSetupStatus(): { ok: true; setupCodeRequired: boolean } {
+function isSetupCodeRequiredInEnv(enforceInProd?: boolean): boolean {
+  const inProd = enforceInProd ?? (process.env.VERCEL === '1' || process.env.VERCEL_ENV === 'production');
   const setupCode = process.env.ADMIN_SETUP_CODE?.trim() ?? '';
+  return setupCode.length > 0 || inProd;
+}
+
+export function getAuthSetupStatus(): {
+  ok: true;
+  setupCodeRequired: boolean;
+  setupCodeMissingInProd?: boolean;
+} {
+  const setupCode = process.env.ADMIN_SETUP_CODE?.trim() ?? '';
+  const inProd = process.env.VERCEL === '1' || process.env.VERCEL_ENV === 'production';
   return {
     ok: true,
-    setupCodeRequired: setupCode.length > 0,
+    setupCodeRequired: isSetupCodeRequiredInEnv(inProd),
+    ...(inProd && !setupCode ? { setupCodeMissingInProd: true } : {}),
   };
+}
+
+export async function getAuthSetupStatusServer(): Promise<{
+  ok: true;
+  setupCodeRequired: boolean;
+  setupCodeMissingInProd?: boolean;
+  bootstrapClaimed: boolean;
+  cloudinarySigned: boolean;
+}> {
+  const base = getAuthSetupStatus();
+  const cloudinarySigned = Boolean(getCloudinaryServerConfig());
+  const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
+  const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
+
+  let bootstrapClaimed = false;
+  try {
+    const saToken = await getOptionalServiceAccountAccessToken();
+    if (saToken) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(`${baseDocsUrl}/system/bootstrap`, {
+        headers: { Authorization: `Bearer ${saToken}` },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const doc = (await res.json()) as FirestoreDocRecord;
+        bootstrapClaimed = doc.fields?.claimed?.booleanValue === true;
+        return { ...base, bootstrapClaimed, cloudinarySigned };
+      }
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const pubRes = await fetch(`${baseDocsUrl}/system/bootstrapPublic`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (pubRes.ok) {
+      const pubDoc = (await pubRes.json()) as FirestoreDocRecord;
+      bootstrapClaimed = pubDoc.fields?.claimed?.booleanValue === true;
+    }
+  } catch {
+    bootstrapClaimed = false;
+  }
+
+  return { ...base, bootstrapClaimed, cloudinarySigned };
 }
 
 export function verifyAdminSetupCode(
   body: Record<string, unknown>,
-  clientIp: string
+  clientIp: string,
+  options?: { enforceSetupCodeInProd?: boolean }
 ): { status: number; body: Record<string, unknown> } {
   const clientKey = `setup-code:${clientIp || 'unknown'}`;
   if (!checkRateLimit(clientKey, 15, 15 * 60 * 1000)) {
@@ -337,7 +432,21 @@ export function verifyAdminSetupCode(
   }
 
   const configuredCode = process.env.ADMIN_SETUP_CODE?.trim() ?? '';
+  const enforce =
+    options?.enforceSetupCodeInProd ??
+    (process.env.VERCEL === '1' || process.env.VERCEL_ENV === 'production');
+
   if (!configuredCode) {
+    if (enforce) {
+      return {
+        status: 503,
+        body: {
+          ok: false,
+          error:
+            'ADMIN_SETUP_CODE wajib dikonfigurasi di environment produksi sebelum aktivasi Super Admin pertama.',
+        },
+      };
+    }
     return { status: 200, body: { ok: true } };
   }
 
@@ -426,12 +535,14 @@ export async function verifyFirebaseStaffToken(
 
     const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
 
-    // Verify staff role using the caller's own verified ID token (allowed by isOwner(uid) rule)
+    // Verify staff role using the caller's own verified ID token (allowed by isOwner(uid) and isSignedIn() rules)
     const [roleRes, bootstrapRes] = await Promise.all([
       fetch(`${baseDocsUrl}/roles/${encodeURIComponent(uid)}`, {
         headers: { Authorization: `Bearer ${idToken}` },
       }).catch(() => null),
-      fetch(`${baseDocsUrl}/system/bootstrap`).catch(() => null),
+      fetch(`${baseDocsUrl}/system/bootstrap`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      }).catch(() => null),
     ]);
 
     if (bootstrapRes?.ok) {
@@ -465,6 +576,63 @@ export async function verifyFirebaseStaffToken(
       error: 'Gagal memverifikasi token autentikasi.',
     };
   }
+}
+
+export function getCloudinaryServerConfig(): {
+  cloudName: string;
+  apiKey: string;
+  apiSecret: string;
+} | null {
+  const cloudName =
+    process.env.CLOUDINARY_CLOUD_NAME?.trim() ||
+    process.env.VITE_CLOUDINARY_CLOUD_NAME?.trim() ||
+    '';
+  const apiKey = process.env.CLOUDINARY_API_KEY?.trim() ?? '';
+  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim() ?? '';
+  if (!cloudName || !apiKey || !apiSecret) return null;
+  return { cloudName, apiKey, apiSecret };
+}
+
+export function signCloudinaryParams(
+  params: Record<string, string | number>,
+  apiSecret: string
+): string {
+  const serialized = Object.keys(params)
+    .filter((k) => params[k] !== undefined && params[k] !== '')
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join('&');
+  return crypto.createHash('sha1').update(`${serialized}${apiSecret}`).digest('hex');
+}
+
+export function extractCloudinaryAssetInfo(
+  url: string,
+  expectedCloudName?: string
+): { cloudName: string; resourceType: 'image' | 'raw'; publicId: string } | null {
+  const trimmed = url.trim();
+  const match =
+    /^https:\/\/res\.cloudinary\.com\/([a-z0-9_-]+)\/(image|raw)\/upload\/(.+)$/i.exec(trimmed);
+  if (!match) return null;
+  const [, cloudName, rawType, restPath] = match;
+  if (expectedCloudName && cloudName.toLowerCase() !== expectedCloudName.toLowerCase()) {
+    return null;
+  }
+  const resourceType = rawType.toLowerCase() === 'raw' ? 'raw' : 'image';
+  const cleanRest = restPath.split('?')[0].split('#')[0];
+  const segments = cleanRest.split('/').filter(Boolean);
+  while (
+    segments.length > 1 &&
+    (/^(?:v\d+)$/i.test(segments[0]) ||
+      /^(?:[a-z]{1,4}_[^/]+)(?:,[a-z]{1,4}_[^/]+)*$/i.test(segments[0]))
+  ) {
+    segments.shift();
+  }
+  const joined = segments.join('/');
+  if (!joined) return null;
+  const publicId =
+    resourceType === 'image' ? joined.replace(/\.[a-z0-9]{2,5}$/i, '') : joined;
+  if (!publicId || publicId.includes('..')) return null;
+  return { cloudName, resourceType, publicId };
 }
 
 export async function validateMediaPayload(
@@ -534,12 +702,107 @@ export async function validateMediaPayload(
         body: { valid: false, error: check.reason || 'Format berkas ditolak.' },
       };
     }
+
+    const cloudCfg = getCloudinaryServerConfig();
+    if (cloudCfg) {
+      const timestamp = Math.floor(Date.now() / 1000);
+      const folder = 'prabusakti-media';
+      const signature = signCloudinaryParams({ folder, timestamp }, cloudCfg.apiSecret);
+      return {
+        status: 200,
+        body: {
+          valid: true,
+          uid: authCheck.uid,
+          signedUpload: {
+            cloudName: cloudCfg.cloudName,
+            apiKey: cloudCfg.apiKey,
+            timestamp,
+            folder,
+            signature,
+          },
+        },
+      };
+    }
+
     return { status: 200, body: { valid: true, uid: authCheck.uid } };
   } catch {
     return {
       status: 400,
       body: { valid: false, error: 'Gagal memverifikasi header berkas.' },
     };
+  }
+}
+
+const ALLOWED_DESTROY_ROLES = new Set([
+  'SUPER_ADMIN',
+  'ADMINISTRATOR',
+  'PEMIMPIN_REDAKSI',
+  'EDITOR',
+]);
+
+export async function destroyMediaAssetServer(
+  body: Record<string, unknown>,
+  clientIp: string,
+  authHeader?: string,
+  options?: {
+    tokenVerifier?: (header: string | undefined) => Promise<StaffVerificationResult>;
+  }
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  if (!checkRateLimit(`media-destroy:${clientIp || 'unknown'}`, 30, 15 * 60 * 1000)) {
+    return { status: 429, body: { ok: false, error: 'Terlalu banyak permintaan penghapusan.' } };
+  }
+
+  const verifyFn = options?.tokenVerifier ?? verifyFirebaseStaffToken;
+  const authCheck = await verifyFn(authHeader);
+  if (!authCheck.ok) {
+    return { status: authCheck.status, body: { ok: false, error: authCheck.error } };
+  }
+  if (!ALLOWED_DESTROY_ROLES.has(authCheck.role)) {
+    return {
+      status: 403,
+      body: { ok: false, error: 'Hanya Editor atau Admin yang dapat menghapus media.' },
+    };
+  }
+
+  const url = typeof body?.url === 'string' ? body.url.trim() : '';
+  const cloudCfg = getCloudinaryServerConfig();
+  if (!cloudCfg || !url) {
+    return { status: 200, body: { ok: true, destroyed: false } };
+  }
+
+  const asset = extractCloudinaryAssetInfo(url, cloudCfg.cloudName);
+  if (!asset) {
+    return { status: 200, body: { ok: true, destroyed: false } };
+  }
+
+  try {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = signCloudinaryParams(
+      { invalidate: 'true', public_id: asset.publicId, timestamp },
+      cloudCfg.apiSecret
+    );
+    const form = new URLSearchParams({
+      public_id: asset.publicId,
+      api_key: cloudCfg.apiKey,
+      timestamp: String(timestamp),
+      invalidate: 'true',
+      signature,
+    });
+    const res = await fetch(
+      `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudCfg.cloudName)}/${asset.resourceType}/destroy`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString(),
+      }
+    );
+    const json = (await res.json().catch(() => ({}))) as { result?: string };
+    return {
+      status: 200,
+      body: { ok: true, destroyed: res.ok && (json.result === 'ok' || json.result === 'not found') },
+    };
+  } catch {
+    return { status: 200, body: { ok: true, destroyed: false } };
   }
 }
 
@@ -617,6 +880,10 @@ export async function processContactSubmission(
   if (emailConfigured && resendKey && recipient) {
     try {
       const cleanSubject = parsed.data.subject.replace(/[\r\n]+/g, ' ').slice(0, 140);
+      const rawFrom = process.env.CONTACT_EMAIL_FROM?.trim();
+      const fromAddress = rawFrom
+        ? rawFrom.replace(/[\r\n]+/g, ' ').slice(0, 160)
+        : 'PRABU SAKTI <onboarding@resend.dev>';
       const emailRes = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -624,7 +891,7 @@ export async function processContactSubmission(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          from: 'PRABU SAKTI <onboarding@resend.dev>',
+          from: fromAddress,
           to: [recipient],
           reply_to: parsed.data.email,
           subject: `[Kontak Redaksi] ${cleanSubject}`,
@@ -707,6 +974,26 @@ async function getGoogleAccessToken(sa: ServiceAccountJson): Promise<string> {
     throw new Error('Missing access_token in OAuth2 response');
   }
   return data.access_token;
+}
+
+let cachedSaToken: { token: string; expiresAt: number } | null = null;
+
+export async function getOptionalServiceAccountAccessToken(): Promise<string | null> {
+  const now = Date.now();
+  if (cachedSaToken && cachedSaToken.expiresAt > now + 60_000) {
+    return cachedSaToken.token;
+  }
+  const rawSa = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (!rawSa || !rawSa.startsWith('{')) return null;
+  try {
+    const sa = JSON.parse(rawSa) as ServiceAccountJson;
+    if (!sa.client_email || !sa.private_key) return null;
+    const token = await getGoogleAccessToken(sa);
+    cachedSaToken = { token, expiresAt: now + 50 * 60 * 1000 };
+    return token;
+  } catch {
+    return null;
+  }
 }
 
 interface FirestoreFieldVal {
@@ -1487,16 +1774,21 @@ let cachedBootstrap: { expiresAt: number; payload: Record<string, unknown> } | n
 
 async function runServerPublicQuery(
   structuredQuery: Record<string, unknown>,
-  timeoutMs = 5000
+  timeoutMs = 5000,
+  saToken?: string | null
 ): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
   const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
   const baseUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (saToken) {
+    headers.Authorization = `Bearer ${saToken}`;
+  }
   try {
     const res = await fetch(baseUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ structuredQuery }),
       signal: controller.signal,
     });
@@ -1528,28 +1820,21 @@ export async function generatePublicBootstrapData(options?: {
   const isoNow = new Date().toISOString();
   const toIsoStr = (v: unknown) => (typeof v === 'string' && v.trim() ? v : isoNow);
   const toNullableIsoStr = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  const saToken = await getOptionalServiceAccountAccessToken();
 
   const [settingsDocs, catDocs, articleDocs, socialDocs, viewDocs] = await Promise.all([
-    runServerPublicQuery({ from: [{ collectionId: 'siteSettings' }], limit: 5 }).catch(() => []),
-    runServerPublicQuery({
-      from: [{ collectionId: 'categories' }],
-      orderBy: [{ field: { fieldPath: 'menuOrder' }, direction: 'ASCENDING' }],
-      limit: 100,
-    }).catch(() => []),
-    runServerPublicQuery({
-      from: [{ collectionId: 'articles' }],
-      select: { fields: BOOTSTRAP_ARTICLE_FIELDS },
-      where: {
-        fieldFilter: {
-          field: { fieldPath: 'status' },
-          op: 'EQUAL',
-          value: { stringValue: 'PUBLISHED' },
-        },
+    runServerPublicQuery({ from: [{ collectionId: 'siteSettings' }], limit: 5 }, 5000, saToken).catch(() => []),
+    runServerPublicQuery(
+      {
+        from: [{ collectionId: 'categories' }],
+        orderBy: [{ field: { fieldPath: 'menuOrder' }, direction: 'ASCENDING' }],
+        limit: 100,
       },
-      orderBy: [{ field: { fieldPath: 'publishedAt' }, direction: 'DESCENDING' }],
-      limit: 200,
-    }).catch(() =>
-      runServerPublicQuery({
+      5000,
+      saToken
+    ).catch(() => []),
+    runServerPublicQuery(
+      {
         from: [{ collectionId: 'articles' }],
         select: { fields: BOOTSTRAP_ARTICLE_FIELDS },
         where: {
@@ -1559,40 +1844,72 @@ export async function generatePublicBootstrapData(options?: {
             value: { stringValue: 'PUBLISHED' },
           },
         },
+        orderBy: [{ field: { fieldPath: 'publishedAt' }, direction: 'DESCENDING' }],
         limit: 200,
-      }).catch(() => [])
-    ),
-    runServerPublicQuery({
-      from: [{ collectionId: 'socialActivities' }],
-      select: { fields: BOOTSTRAP_SOCIAL_FIELDS },
-      where: {
-        compositeFilter: {
-          op: 'AND',
-          filters: [
-            { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'PUBLISHED' } } },
-            {
-              fieldFilter: {
-                field: { fieldPath: 'publicationConsentConfirmed' },
-                op: 'EQUAL',
-                value: { booleanValue: true },
-              },
-            },
-          ],
-        },
       },
-      limit: 100,
-    }).catch(() => []),
-    runServerPublicQuery({
-      from: [{ collectionId: 'articleViewDaily' }],
-      select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
-      orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
-      limit: 500,
-    }).catch(() =>
-      runServerPublicQuery({
+      5000,
+      saToken
+    ).catch(() =>
+      runServerPublicQuery(
+        {
+          from: [{ collectionId: 'articles' }],
+          select: { fields: BOOTSTRAP_ARTICLE_FIELDS },
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'status' },
+              op: 'EQUAL',
+              value: { stringValue: 'PUBLISHED' },
+            },
+          },
+          limit: 200,
+        },
+        5000,
+        saToken
+      ).catch(() => [])
+    ),
+    runServerPublicQuery(
+      {
+        from: [{ collectionId: 'socialActivities' }],
+        select: { fields: BOOTSTRAP_SOCIAL_FIELDS },
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'PUBLISHED' } } },
+              {
+                fieldFilter: {
+                  field: { fieldPath: 'publicationConsentConfirmed' },
+                  op: 'EQUAL',
+                  value: { booleanValue: true },
+                },
+              },
+            ],
+          },
+        },
+        limit: 100,
+      },
+      5000,
+      saToken
+    ).catch(() => []),
+    runServerPublicQuery(
+      {
         from: [{ collectionId: 'articleViewDaily' }],
         select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
+        orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
         limit: 500,
-      }).catch(() => [])
+      },
+      5000,
+      saToken
+    ).catch(() =>
+      runServerPublicQuery(
+        {
+          from: [{ collectionId: 'articleViewDaily' }],
+          select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
+          limit: 500,
+        },
+        5000,
+        saToken
+      ).catch(() => [])
     ),
   ]);
 
@@ -1754,20 +2071,47 @@ export async function recordArticleViewServer(
   const dateKey = getWibDateKeyServer();
   const docId = `${articleId}__${dateKey}`;
   const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
-  const docName = `projects/${projectId}/databases/${firestoreDatabaseId}/documents/articleViewDaily/${docId}`;
+  const baseDocsPath = `projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
+  const docName = `${baseDocsPath}/articleViewDaily/${docId}`;
   const docUrl = `https://firestore.googleapis.com/v1/${docName}`;
-  const commitUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:commit`;
+  const commitUrl = `https://firestore.googleapis.com/v1/${baseDocsPath}:commit`;
 
   try {
+    const saToken = await getOptionalServiceAccountAccessToken();
+    const authHeaders: Record<string, string> = saToken
+      ? { Authorization: `Bearer ${saToken}` }
+      : {};
+
+    if (saToken) {
+      const artController = new AbortController();
+      const artTimer = setTimeout(() => artController.abort(), 3500);
+      const artRes = await fetch(
+        `https://firestore.googleapis.com/v1/${baseDocsPath}/articles/${encodeURIComponent(articleId)}`,
+        { headers: authHeaders, signal: artController.signal }
+      );
+      clearTimeout(artTimer);
+      if (artRes.status === 404) {
+        return { status: 200, body: { ok: true, recorded: false } };
+      }
+      if (artRes.ok) {
+        const artDoc = (await artRes.json()) as FirestoreDocRecord;
+        const isPublished = artDoc.fields?.status?.stringValue === 'PUBLISHED';
+        const isDeleted = Boolean(artDoc.fields?.deletedAt?.timestampValue);
+        if (!isPublished || isDeleted) {
+          return { status: 200, body: { ok: true, recorded: false } };
+        }
+      }
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
-    const getRes = await fetch(docUrl, { signal: controller.signal });
+    const getRes = await fetch(docUrl, { headers: authHeaders, signal: controller.signal });
     clearTimeout(timer);
 
     if (getRes.status === 404) {
       const commitRes = await fetch(commitUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           writes: [
             {
@@ -1797,7 +2141,7 @@ export async function recordArticleViewServer(
       const nextCount = Number.isFinite(currentCount) ? currentCount + 1 : 1;
       const commitRes = await fetch(commitUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           writes: [
             {

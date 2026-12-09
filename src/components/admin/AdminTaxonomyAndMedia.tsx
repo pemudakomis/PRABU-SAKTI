@@ -600,6 +600,7 @@ export function AdminMediaLibraryPage() {
   const [editCaption, setEditCaption] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingMediaId, setDeletingMediaId] = useState<string | null>(null);
+  const [cloudinarySigned, setCloudinarySigned] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -610,6 +611,14 @@ export function AdminMediaLibraryPage() {
 
   useEffect(() => {
     void load();
+    void fetch('/api/auth/setup-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { cloudinarySigned?: boolean } | null) => {
+        if (data?.cloudinarySigned) {
+          setCloudinarySigned(true);
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   const handleSaveMediaEdit = async (e: React.FormEvent, item: MediaItem) => {
@@ -701,11 +710,21 @@ export function AdminMediaLibraryPage() {
         }),
       });
       const isJson = serverCheck.headers.get('content-type')?.includes('application/json');
-      if (!serverCheck.ok) {
-        const errBody = isJson
-          ? ((await serverCheck.json().catch(() => ({}))) as { error?: string })
-          : {};
-        throw new Error(errBody.error || 'Validasi berkas di server gagal.');
+      const serverJson = isJson
+        ? ((await serverCheck.json().catch(() => ({}))) as {
+            valid?: boolean;
+            error?: string;
+            signedUpload?: {
+              cloudName: string;
+              apiKey: string;
+              timestamp: number;
+              folder: string;
+              signature: string;
+            };
+          })
+        : {};
+      if (!serverCheck.ok || !serverJson.valid) {
+        throw new Error(serverJson.error || 'Validasi berkas di server gagal.');
       }
 
       const cloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME ?? '').trim();
@@ -717,7 +736,37 @@ export function AdminMediaLibraryPage() {
       let width = decoded?.width ?? 0;
       let height = decoded?.height ?? 0;
 
-      if (cloudName && uploadPreset) {
+      if (serverJson.signedUpload) {
+        const signed = serverJson.signedUpload;
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('api_key', signed.apiKey);
+        formData.append('timestamp', String(signed.timestamp));
+        formData.append('folder', signed.folder);
+        formData.append('signature', signed.signature);
+        const resourceType = isPdf ? 'raw' : 'image';
+        const cloudRes = await fetch(
+          `https://api.cloudinary.com/v1_1/${encodeURIComponent(signed.cloudName)}/${resourceType}/upload`,
+          {
+            method: 'POST',
+            body: formData,
+          }
+        );
+        const cloudJson = (await cloudRes.json().catch(() => ({}))) as {
+          secure_url?: string;
+          width?: number;
+          height?: number;
+          error?: { message?: string };
+        };
+        if (!cloudRes.ok || !cloudJson.secure_url || !cloudJson.secure_url.startsWith('https://')) {
+          throw new Error(
+            cloudJson.error?.message || 'Gagal mengunggah berkas bertanda tangan ke Cloudinary.'
+          );
+        }
+        finalUrl = cloudJson.secure_url;
+        width = Number(cloudJson.width ?? width);
+        height = Number(cloudJson.height ?? height);
+      } else if (cloudName && uploadPreset) {
         const formData = new FormData();
         formData.append('file', file);
         formData.append('upload_preset', uploadPreset);
@@ -746,7 +795,7 @@ export function AdminMediaLibraryPage() {
       } else {
         if (isPdf) {
           throw new Error(
-            'Unggahan dokumen PDF memerlukan konfigurasi Cloudinary (VITE_CLOUDINARY_CLOUD_NAME dan VITE_CLOUDINARY_UPLOAD_PRESET).'
+            'Unggahan dokumen PDF memerlukan konfigurasi Cloudinary (signed server atau VITE_CLOUDINARY_CLOUD_NAME dan VITE_CLOUDINARY_UPLOAD_PRESET).'
           );
         }
         if (!decoded) {
@@ -812,11 +861,11 @@ export function AdminMediaLibraryPage() {
         <h2 className="font-sans-ui text-sm font-bold text-[#081B3A]">
           Unggah Media Tervalidasi (JPEG / PNG / WebP / AVIF / PDF · Maks 8 MB)
         </h2>
-        {(!import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || !import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET) && (
+        {!cloudinarySigned && (!import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || !import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET) && (
           <div className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-start gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
             <span>
-              Mode penyimpanan langsung aktif (Cloudinary opsional): unggahan gambar hingga 8 MB otomatis dikompresi ke WebP/JPEG ringkas agar dapat langsung dipasang di artikel, sedangkan unggahan dokumen PDF memerlukan konfigurasi Cloudinary (<code>VITE_CLOUDINARY_CLOUD_NAME</code> / <code>VITE_CLOUDINARY_UPLOAD_PRESET</code>).
+              Mode penyimpanan langsung aktif (Cloudinary opsional): unggahan gambar hingga 8 MB otomatis dikompresi ke WebP/JPEG ringkas agar dapat langsung dipasang di artikel, sedangkan unggahan dokumen PDF memerlukan konfigurasi Cloudinary (signed server atau preset publik).
             </span>
           </div>
         )}

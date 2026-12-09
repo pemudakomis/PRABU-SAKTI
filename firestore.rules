@@ -452,13 +452,31 @@ service cloud.firestore {
 
     // One-time immutable Super Admin bootstrap lock (must be created atomically with SUPER_ADMIN role)
     match /system/bootstrap {
-      allow get: if true;
+      allow get: if isSignedIn();
       allow list: if false;
       allow create: if isSignedIn() &&
         isValidBootstrap(incoming()) &&
         !exists(/databases/$(database)/documents/system/bootstrap) &&
         getAfter(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'SUPER_ADMIN' &&
         getAfter(/databases/$(database)/documents/roles/$(request.auth.uid)).data.active == true;
+      allow update, delete: if false;
+    }
+
+    // Public boolean-only bootstrap claim flag (no ownerUid or PII)
+    match /system/bootstrapPublic {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        incoming().keys().hasAll(['claimed', 'createdAt']) &&
+        incoming().keys().hasOnly(['claimed', 'createdAt']) &&
+        incoming().claimed == true &&
+        incoming().createdAt is timestamp && incoming().createdAt == request.time && (
+          isSuperAdmin() ||
+          (
+            !exists(/databases/$(database)/documents/system/bootstrap) &&
+            getAfter(/databases/$(database)/documents/system/bootstrap).data.claimed == true
+          )
+        );
       allow update, delete: if false;
     }
 
@@ -676,10 +694,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 301 Redirects
+    // 301 Redirects (public single-slug lookup capped at limit <= 5; full catalog for editors only)
     match /redirects/{redirectId} {
       allow get: if isValidId(redirectId);
-      allow list: if true;
+      allow list: if isEditor() || (request.query.limit != null && request.query.limit <= 5);
       allow create: if isValidId(redirectId) && isEditor() && isValidRedirectRule(incoming());
       allow update: if isValidId(redirectId) && isAdmin() &&
         incoming().keys().hasAll(['id', 'fromSlug', 'toSlug', 'statusCode', 'active', 'createdAt']) &&

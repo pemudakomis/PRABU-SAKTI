@@ -37,11 +37,16 @@ import {
   checkRateLimit,
   clearRateBucketForTests,
   executeScheduledPublishing,
+  extractCloudinaryAssetInfo,
   getRateBucketSize,
+  getRequestOrigin,
   getWibDateKeyServer,
+  isTrustedOriginHost,
   processContactSubmission,
   recordArticleViewServer,
+  signCloudinaryParams,
   validateMediaPayload,
+  verifyAdminSetupCode,
 } from '../../api/_lib/serverBackend.js';
 import { decodeFirestoreFields, decodeFirestoreValue } from '../services/publicApi';
 
@@ -603,6 +608,139 @@ test('getWibDateKeyServer formats Jakarta date and recordArticleViewServer valid
   assert.equal(bot.status, 200);
   assert.equal(bot.body.recorded, false);
 });
+
+test('isTrustedOriginHost and getRequestOrigin reject spoofed Host headers', () => {
+  assert.equal(isTrustedOriginHost('prabusakti.vercel.app'), true);
+  assert.equal(isTrustedOriginHost('localhost:3000'), true);
+  assert.equal(isTrustedOriginHost('portal.prabusakti.id'), true);
+  assert.equal(isTrustedOriginHost('evil.attacker.com'), false);
+  assert.equal(isTrustedOriginHost('custom-news.id', 'custom-news.id,other.id'), true);
+
+  const prevAppUrl = process.env.APP_URL;
+  const prevSiteUrl = process.env.VITE_SITE_URL;
+  const prevVercel = process.env.VERCEL;
+  try {
+    delete process.env.APP_URL;
+    delete process.env.VITE_SITE_URL;
+    delete process.env.VERCEL;
+
+    const trusted = getRequestOrigin({
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'prabusakti.vercel.app' },
+    });
+    assert.equal(trusted, 'https://prabusakti.vercel.app');
+
+    const spoofed = getRequestOrigin(
+      { headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.attacker.com' } },
+      3000
+    );
+    assert.equal(spoofed, 'http://localhost:3000');
+  } finally {
+    if (prevAppUrl === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = prevAppUrl;
+    if (prevSiteUrl === undefined) delete process.env.VITE_SITE_URL;
+    else process.env.VITE_SITE_URL = prevSiteUrl;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
+});
+
+test('verifyAdminSetupCode enforces ADMIN_SETUP_CODE in production mode', () => {
+  clearRateBucketForTests();
+  const prevCode = process.env.ADMIN_SETUP_CODE;
+  try {
+    delete process.env.ADMIN_SETUP_CODE;
+    const missingProd = verifyAdminSetupCode({ code: '' }, '10.0.0.9', {
+      enforceSetupCodeInProd: true,
+    });
+    assert.equal(missingProd.status, 503);
+
+    const devPreview = verifyAdminSetupCode({ code: '' }, '10.0.0.10', {
+      enforceSetupCodeInProd: false,
+    });
+    assert.equal(devPreview.status, 200);
+
+    process.env.ADMIN_SETUP_CODE = 'RedaksiAman2026!';
+    const wrong = verifyAdminSetupCode({ code: 'salah' }, '10.0.0.11', {
+      enforceSetupCodeInProd: true,
+    });
+    assert.equal(wrong.status, 403);
+
+    const exact = verifyAdminSetupCode({ code: 'RedaksiAman2026!' }, '10.0.0.12', {
+      enforceSetupCodeInProd: true,
+    });
+    assert.equal(exact.status, 200);
+  } finally {
+    if (prevCode === undefined) delete process.env.ADMIN_SETUP_CODE;
+    else process.env.ADMIN_SETUP_CODE = prevCode;
+  }
+});
+
+test('signCloudinaryParams, extractCloudinaryAssetInfo, and validateMediaPayload handle signed Cloudinary assets', async () => {
+  clearRateBucketForTests();
+  const sig = signCloudinaryParams({ folder: 'prabusakti-media', timestamp: 1700000000 }, 'secret123');
+  assert.equal(sig.length, 40);
+  assert.equal(
+    sig,
+    signCloudinaryParams({ timestamp: 1700000000, folder: 'prabusakti-media' }, 'secret123')
+  );
+
+  const imgInfo = extractCloudinaryAssetInfo(
+    'https://res.cloudinary.com/demo-cloud/image/upload/f_auto,q_auto/v1700/prabusakti-media/foto_uji.webp',
+    'demo-cloud'
+  );
+  assert.deepEqual(imgInfo, {
+    cloudName: 'demo-cloud',
+    resourceType: 'image',
+    publicId: 'prabusakti-media/foto_uji',
+  });
+
+  const pdfInfo = extractCloudinaryAssetInfo(
+    'https://res.cloudinary.com/demo-cloud/raw/upload/v1700/prabusakti-media/laporan.pdf',
+    'demo-cloud'
+  );
+  assert.deepEqual(pdfInfo, {
+    cloudName: 'demo-cloud',
+    resourceType: 'raw',
+    publicId: 'prabusakti-media/laporan.pdf',
+  });
+
+  assert.equal(
+    extractCloudinaryAssetInfo(
+      'https://res.cloudinary.com/other-cloud/image/upload/v1/foto.jpg',
+      'demo-cloud'
+    ),
+    null
+  );
+
+  const prevCloud = process.env.CLOUDINARY_CLOUD_NAME;
+  const prevKey = process.env.CLOUDINARY_API_KEY;
+  const prevSecret = process.env.CLOUDINARY_API_SECRET;
+  try {
+    process.env.CLOUDINARY_CLOUD_NAME = 'demo-cloud';
+    process.env.CLOUDINARY_API_KEY = 'key123';
+    process.env.CLOUDINARY_API_SECRET = 'secret123';
+    const jpegBase64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]).toString('base64');
+    const signedRes = await validateMediaPayload(
+      { filename: 'foto.jpg', mimeType: 'image/jpeg', sizeBytes: 1024, headerBase64: jpegBase64 },
+      '10.0.0.21',
+      'Bearer mock',
+      { tokenVerifier: async () => ({ ok: true as const, uid: 'uid-1', role: 'EDITOR' }) }
+    );
+    assert.equal(signedRes.status, 200);
+    const signedUpload = signedRes.body.signedUpload as Record<string, unknown>;
+    assert.equal(signedUpload.cloudName, 'demo-cloud');
+    assert.equal(signedUpload.folder, 'prabusakti-media');
+    assert.equal(typeof signedUpload.signature, 'string');
+  } finally {
+    if (prevCloud === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+    else process.env.CLOUDINARY_CLOUD_NAME = prevCloud;
+    if (prevKey === undefined) delete process.env.CLOUDINARY_API_KEY;
+    else process.env.CLOUDINARY_API_KEY = prevKey;
+    if (prevSecret === undefined) delete process.env.CLOUDINARY_API_SECRET;
+    else process.env.CLOUDINARY_API_SECRET = prevSecret;
+  }
+});
+
 
 
 

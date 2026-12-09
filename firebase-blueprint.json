@@ -331,12 +331,26 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["claimed", "ownerUid", "createdAt"]
+    },
+    "SystemBootstrapPublic": {
+      "title": "SystemBootstrapPublic",
+      "description": "Public boolean-only bootstrap claim flag without ownerUid.",
+      "type": "object",
+      "properties": {
+        "claimed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimed", "createdAt"]
     }
   },
   "firestore": {
     "/system/bootstrap": {
       "schema": { "$ref": "#/entities/SystemBootstrap" },
       "description": "Immutable first-run Super Admin bootstrap lock."
+    },
+    "/system/bootstrapPublic": {
+      "schema": { "$ref": "#/entities/SystemBootstrapPublic" },
+      "description": "Public boolean-only bootstrap claim indicator."
     },
     "/roles/{uid}": {
       "schema": { "$ref": "#/entities/RoleAssignment" },

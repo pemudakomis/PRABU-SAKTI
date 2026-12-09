@@ -6,12 +6,13 @@ import { createServer as createViteServer } from 'vite';
 import {
   applySecurityHeaders,
   buildRobotsTxt,
+  destroyMediaAssetServer,
   executeScheduledPublishing,
   generateNewsSitemapXml,
   generatePublicBootstrapData,
   generateRssFeedXml,
   generateSitemapXml,
-  getAuthSetupStatus,
+  getAuthSetupStatusServer,
   getClientIp,
   getRequestOrigin,
   processContactSubmission,
@@ -37,8 +38,9 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'prabu-sakti', timestamp: new Date().toISOString() });
 });
 
-app.get('/api/auth/setup-status', (_req, res) => {
-  res.json(getAuthSetupStatus());
+app.get('/api/auth/setup-status', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await getAuthSetupStatusServer());
 });
 
 app.post('/api/auth/verify-setup-code', (req, res) => {
@@ -47,11 +49,12 @@ app.post('/api/auth/verify-setup-code', (req, res) => {
 });
 
 app.post('/api/validate-media', async (req, res) => {
-  const result = await validateMediaPayload(
-    (req.body ?? {}) as Record<string, unknown>,
-    getClientIp(req),
-    typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
-  );
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined;
+  const result =
+    body?.action === 'destroy'
+      ? await destroyMediaAssetServer(body, getClientIp(req), authHeader)
+      : await validateMediaPayload(body, getClientIp(req), authHeader);
   return res.status(result.status).json(result.body);
 });
 
