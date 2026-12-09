@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { OFFICIAL_LOGO_PATH } from './seedData';
+import { OFFICIAL_LOGO_PATH } from './publicDefaults';
 
 export interface SeoHeadProps {
   title: string;

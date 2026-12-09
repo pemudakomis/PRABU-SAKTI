@@ -8,6 +8,7 @@ import {
   buildRobotsTxt,
   executeScheduledPublishing,
   generateNewsSitemapXml,
+  generatePublicBootstrapData,
   generateRssFeedXml,
   generateSitemapXml,
   getAuthSetupStatus,
@@ -67,6 +68,34 @@ app.all('/api/cron/publish-scheduled', async (req, res) => {
   }
   const result = await executeScheduledPublishing(req.headers.authorization);
   return res.status(result.status).json(result.body);
+});
+
+app.get('/api/seo', async (req, res) => {
+  const type = typeof req.query.type === 'string' ? req.query.type : '';
+  const origin = getRequestOrigin(req, PORT);
+  if (type === 'bootstrap') {
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=120');
+    const payload = await generatePublicBootstrapData();
+    return res.json(payload);
+  }
+  if (type === 'robots') {
+    return res.type('text/plain').send(buildRobotsTxt(origin));
+  }
+  if (type === 'sitemap') {
+    return res.type('application/xml').send(await generateSitemapXml(origin));
+  }
+  if (type === 'news-sitemap') {
+    return res.type('application/xml').send(await generateNewsSitemapXml(origin));
+  }
+  if (type === 'feed') {
+    return res.type('application/rss+xml').send(await generateRssFeedXml(origin));
+  }
+  if (type === 'meta') {
+    const kind = req.query.kind === 'social' ? 'social' : 'article';
+    const slug = typeof req.query.slug === 'string' ? req.query.slug : '';
+    return res.type('text/html').send(await renderSocialMetaHtml(origin, kind, slug));
+  }
+  return res.status(400).type('text/plain').send('Invalid SEO endpoint type.');
 });
 
 app.get('/robots.txt', (req, res) => {

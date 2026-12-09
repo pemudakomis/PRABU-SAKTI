@@ -6,9 +6,9 @@ import {
 } from '../../lib/editorialLite';
 import { sanitizeArticleHtml } from '../../lib/editorial';
 import { AppLink, useRouter } from '../../lib/router';
-import { OFFICIAL_LOGO_PATH } from '../../lib/seedData';
+import { OFFICIAL_LOGO_PATH } from '../../lib/publicDefaults';
 import { getSiteOrigin, toAbsoluteUrl, useDocumentSeo } from '../../lib/seo';
-import { fetchPublicArticleBySlug } from '../../services/publicApi';
+import { fetchPublicArticleBySlug } from '../../services/publicSecondaryApi';
 import { SafeImage } from '../shared/SafeImage';
 import type { Article, SiteSetting } from '../../types/editorial';
 

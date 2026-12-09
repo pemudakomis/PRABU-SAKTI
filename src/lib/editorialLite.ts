@@ -220,6 +220,44 @@ export function estimateDataUrlBytes(dataUrl: string): number {
   return Math.max(1, Math.floor((b64.length * 3) / 4) - padding);
 }
 
+const CLOUDINARY_UPLOAD_RE = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.*)$/i;
+const CLOUDINARY_EXISTING_TRANSFORM_RE =
+  /^(?:[^/]*,[^/]*\/|(?:w|h|c|f|q|g|ar|dpr|e|t|fl|bo|b|co|l|u|o|r|x|y|z|a)_[^/]+\/)/i;
+
+export function optimizeCloudinaryUrl(url: string, width: number): string {
+  const trimmed = url.trim();
+  const safeWidth = Math.max(160, Math.min(2400, Math.round(width)));
+  const match = CLOUDINARY_UPLOAD_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const [, prefix, rest] = match;
+  if (!rest || CLOUDINARY_EXISTING_TRANSFORM_RE.test(rest)) {
+    return trimmed;
+  }
+  return `${prefix}f_auto,q_auto:good,c_limit,w_${safeWidth}/${rest}`;
+}
+
+export function buildResponsiveImageProps(
+  src: string,
+  options?: { widths?: number[]; defaultWidth?: number; sizes?: string }
+): { src: string; srcSet?: string; sizes?: string } {
+  const trimmed = src.trim();
+  const match = CLOUDINARY_UPLOAD_RE.exec(trimmed);
+  if (!match || !match[2] || CLOUDINARY_EXISTING_TRANSFORM_RE.test(match[2])) {
+    return { src: trimmed };
+  }
+  const widths = options?.widths?.length ? options.widths : [480, 720, 960, 1200];
+  const defaultWidth = options?.defaultWidth ?? 768;
+  const optimizedDefault = optimizeCloudinaryUrl(trimmed, defaultWidth);
+  const srcSet = widths
+    .map((w) => `${optimizeCloudinaryUrl(trimmed, w)} ${w}w`)
+    .join(', ');
+  return {
+    src: optimizedDefault,
+    srcSet,
+    sizes: options?.sizes,
+  };
+}
+
 const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const VALID_SLUG_RE = /^[a-z0-9-]+$/;
 const VALID_LOCAL_IMAGE_RE = /^\/[a-zA-Z0-9._\-/]+$/;

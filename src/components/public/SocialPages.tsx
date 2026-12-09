@@ -4,7 +4,7 @@ import { formatWibDate } from '../../lib/editorialLite';
 import { sanitizeArticleHtml } from '../../lib/editorial';
 import { AppLink } from '../../lib/router';
 import { useDocumentSeo } from '../../lib/seo';
-import { fetchPublicSocialActivityBySlug } from '../../services/publicApi';
+import { fetchPublicSocialActivityBySlug } from '../../services/publicSecondaryApi';
 import { SafeImage } from '../shared/SafeImage';
 import type { SiteSetting, SocialActivity, SocialProgram } from '../../types/editorial';
 

@@ -1,6 +1,7 @@
 import sanitizeHtml from 'sanitize-html';
 import type { StaffRole } from '../types/editorial';
 import {
+  buildResponsiveImageProps,
   buildTickerTrackItems,
   computeScaledImageDimensions,
   estimateDataUrlBytes,
@@ -15,12 +16,14 @@ import {
   isValidImageReferenceClient,
   markArticleViewedToday,
   normalizeSlug,
+  optimizeCloudinaryUrl,
   selectTickerArticles,
   stripHtmlTags,
   validateArticlePayloadForFirestore,
 } from './editorialLite';
 
 export {
+  buildResponsiveImageProps,
   buildTickerTrackItems,
   computeScaledImageDimensions,
   estimateDataUrlBytes,
@@ -35,6 +38,7 @@ export {
   isValidImageReferenceClient,
   markArticleViewedToday,
   normalizeSlug,
+  optimizeCloudinaryUrl,
   selectTickerArticles,
   stripHtmlTags,
   validateArticlePayloadForFirestore,

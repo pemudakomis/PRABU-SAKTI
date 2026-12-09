@@ -22,6 +22,7 @@ export function BrandLogo({
             className="h-24 w-24 rounded-full object-contain bg-black"
             width={96}
             height={96}
+            loading="lazy"
             decoding="async"
           />
         </picture>

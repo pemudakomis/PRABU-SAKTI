@@ -6,7 +6,7 @@ import {
   selectTickerArticles,
 } from '../../lib/editorialLite';
 import { AppLink } from '../../lib/router';
-import { OFFICIAL_LOGO_PATH } from '../../lib/seedData';
+import { OFFICIAL_LOGO_PATH } from '../../lib/publicDefaults';
 import { getSiteOrigin, useDocumentSeo } from '../../lib/seo';
 import { SafeImage } from '../shared/SafeImage';
 import { NewsTicker } from './NewsTicker';
@@ -112,23 +112,31 @@ export function HomePage({
 
   if (loading && articles.length === 0) {
     return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8" aria-busy="true">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          <div className="lg:col-span-7 aspect-[16/9] bg-slate-200 rounded-md animate-pulse" />
-          <div className="lg:col-span-5 space-y-4 flex flex-col justify-center">
-            <div className="h-4 w-36 bg-slate-200 rounded animate-pulse" />
-            <div className="h-9 w-full bg-slate-200 rounded animate-pulse" />
-            <div className="h-9 w-4/5 bg-slate-200 rounded animate-pulse" />
-            <div className="h-16 w-full bg-slate-100 rounded animate-pulse" />
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[0, 1, 2].map((idx) => (
-            <div key={idx} className="space-y-3">
-              <div className="aspect-[4/3] bg-slate-200 rounded-md animate-pulse" />
-              <div className="h-5 w-4/5 bg-slate-200 rounded animate-pulse" />
+      <div>
+        {siteSettings.breakingBannerEnabled && (
+          <div
+            className="h-10 bg-[#B52335] border-b border-[#081B3A]/20"
+            aria-hidden="true"
+          />
+        )}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-10 space-y-8" aria-busy="true">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-7 aspect-[16/9] bg-slate-200 rounded-md animate-pulse" />
+            <div className="lg:col-span-5 space-y-4 flex flex-col justify-center">
+              <div className="h-4 w-36 bg-slate-200 rounded animate-pulse" />
+              <div className="h-9 w-full bg-slate-200 rounded animate-pulse" />
+              <div className="h-9 w-4/5 bg-slate-200 rounded animate-pulse" />
+              <div className="h-16 w-full bg-slate-100 rounded animate-pulse" />
             </div>
-          ))}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="space-y-3">
+                <div className="aspect-[4/3] bg-slate-200 rounded-md animate-pulse" />
+                <div className="h-5 w-4/5 bg-slate-200 rounded animate-pulse" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -168,6 +176,7 @@ export function HomePage({
                   aspectClass="aspect-[16/9]"
                   containerClassName="rounded-md border border-slate-200"
                   className="transition-transform duration-300 group-hover:scale-[1.01]"
+                  sizes="(min-width: 1280px) 728px, (min-width: 1024px) 58vw, calc(100vw - 2rem)"
                   priority
                 />
               </AppLink>
@@ -261,6 +270,7 @@ export function HomePage({
                     aspectClass="aspect-[4/3]"
                     containerClassName="rounded-md border border-slate-200"
                     className="transition-transform duration-300 group-hover:scale-[1.02]"
+                    sizes="(min-width: 1024px) 380px, (min-width: 768px) 46vw, calc(100vw - 2rem)"
                   />
                 </AppLink>
                 <div className="flex items-center gap-2 text-xs text-[#475569] mb-1.5">
@@ -336,6 +346,7 @@ export function HomePage({
                         fallbackTitle={art.title}
                         aspectClass="aspect-[4/3]"
                         containerClassName="rounded border border-slate-200"
+                        sizes="(min-width: 1024px) 260px, (min-width: 640px) 32vw, calc(100vw - 2rem)"
                       />
                     </AppLink>
 
@@ -491,6 +502,7 @@ export function HomePage({
                       alt={act.coverImageAlt || act.title}
                       fallbackTitle={act.title}
                       aspectClass="aspect-[4/3] sm:aspect-auto sm:h-full"
+                      sizes="(min-width: 1024px) 250px, (min-width: 640px) 42vw, calc(100vw - 2rem)"
                     />
                   </AppLink>
                   <div className="sm:col-span-7 p-5 flex flex-col justify-between">

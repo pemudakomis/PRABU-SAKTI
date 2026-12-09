@@ -1,10 +1,12 @@
 import {
   buildRobotsTxt,
   generateNewsSitemapXml,
+  generatePublicBootstrapData,
   generateRssFeedXml,
   generateSitemapXml,
   getRequestOrigin,
   renderSocialMetaHtml,
+  sendJson,
   sendText,
   type NodeHttpRequestLike,
   type NodeHttpResponseLike,
@@ -30,10 +32,17 @@ function getQueryParam(req: NodeHttpRequestLike, key: string): string {
 }
 
 export default async function handler(req: NodeHttpRequestLike, res: NodeHttpResponseLike) {
-  res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
-
   const origin = getRequestOrigin(req, 443);
   const type = getQueryParam(req, 'type');
+
+  if (type === 'bootstrap') {
+    res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=300');
+    const payload = await generatePublicBootstrapData();
+    sendJson(res, 200, payload);
+    return;
+  }
+
+  res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
 
   if (type === 'robots') {
     sendText(res, 200, 'text/plain', buildRobotsTxt(origin));

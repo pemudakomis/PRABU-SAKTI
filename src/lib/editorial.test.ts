@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildResponsiveImageProps,
   buildTickerTrackItems,
   canPerformAction,
   computeScaledImageDimensions,
@@ -17,6 +18,7 @@ import {
   isSafeHttpUrl,
   markArticleViewedToday,
   normalizeSlug,
+  optimizeCloudinaryUrl,
   resolveLoginEmail,
   sanitizeArticleHtml,
   selectTickerArticles,
@@ -522,4 +524,34 @@ test('isSafeEditorImageUrl and sanitizeArticleHtml allow compact raster data ima
   assert.equal(sanitized.includes('image/svg+xml'), false);
   assert.equal(sanitized.includes('SVG Berbahaya'), false);
 });
+
+test('optimizeCloudinaryUrl and buildResponsiveImageProps generate responsive AVIF/WebP URLs safely', () => {
+  const raw = 'https://res.cloudinary.com/gurizvn2/image/upload/v1796633002/c3bht1ixllcnmvtntgc3.jpg';
+  assert.equal(
+    optimizeCloudinaryUrl(raw, 768),
+    'https://res.cloudinary.com/gurizvn2/image/upload/f_auto,q_auto:good,c_limit,w_768/v1796633002/c3bht1ixllcnmvtntgc3.jpg'
+  );
+
+  const responsive = buildResponsiveImageProps(raw, {
+    widths: [480, 720, 1200],
+    defaultWidth: 720,
+    sizes: '(min-width: 1024px) 728px, 100vw',
+  });
+  assert.equal(
+    responsive.src,
+    'https://res.cloudinary.com/gurizvn2/image/upload/f_auto,q_auto:good,c_limit,w_720/v1796633002/c3bht1ixllcnmvtntgc3.jpg'
+  );
+  assert.ok(responsive.srcSet?.includes('w_480/v1796633002/c3bht1ixllcnmvtntgc3.jpg 480w'));
+  assert.ok(responsive.srcSet?.includes('w_1200/v1796633002/c3bht1ixllcnmvtntgc3.jpg 1200w'));
+  assert.equal(responsive.sizes, '(min-width: 1024px) 728px, 100vw');
+
+  // Already transformed or non-Cloudinary URLs remain untouched
+  const preTransformed =
+    'https://res.cloudinary.com/gurizvn2/image/upload/f_webp,w_600/v123/sample.jpg';
+  assert.equal(optimizeCloudinaryUrl(preTransformed, 900), preTransformed);
+  assert.deepEqual(buildResponsiveImageProps('/assets/prabu-logo-96.png'), {
+    src: '/assets/prabu-logo-96.png',
+  });
+});
+
 

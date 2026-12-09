@@ -3,7 +3,7 @@ import { CheckCircle2, Send } from 'lucide-react';
 import { sanitizeArticleHtml } from '../../lib/editorial';
 import { AppLink } from '../../lib/router';
 import { useDocumentSeo } from '../../lib/seo';
-import { fetchPublicContentPage } from '../../services/publicApi';
+import { fetchPublicContentPage } from '../../services/publicSecondaryApi';
 import { BrandLogo } from '../shared/BrandLogo';
 import type { ContentPage, SiteSetting, StaffMember } from '../../types/editorial';
 

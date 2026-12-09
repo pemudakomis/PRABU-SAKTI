@@ -5,23 +5,12 @@ import { ErrorBoundary } from './components/shared/ErrorBoundary';
 import { AppLink, RouterProvider, useRouter } from './lib/router';
 import {
   DEFAULT_SITE_SETTING,
-  INITIAL_AUTHORS,
   INITIAL_CATEGORIES,
-  INITIAL_SOCIAL_PROGRAMS,
-  INITIAL_STAFF_MEMBERS,
-  INITIAL_TAGS,
-} from './lib/seedData';
+} from './lib/publicDefaults';
 import { useDocumentSeo } from './lib/seo';
 import {
   fetchPublicArticleViewTotals,
-  fetchPublicAuthors,
-  fetchPublicCategories,
-  fetchPublicPublishedArticles,
-  fetchPublicSiteSettings,
-  fetchPublicSocialActivities,
-  fetchPublicSocialPrograms,
-  fetchPublicStaffMembers,
-  fetchPublicTags,
+  fetchPublicBootstrap,
 } from './services/publicApi';
 import type {
   Article,
@@ -117,12 +106,12 @@ function AppShell() {
   const { pathname } = useRouter();
   const [siteSettings, setSiteSettings] = useState<SiteSetting>(DEFAULT_SITE_SETTING);
   const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
-  const [tags, setTags] = useState<Tag[]>(INITIAL_TAGS);
-  const [authors, setAuthors] = useState<Author[]>(INITIAL_AUTHORS);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [authors, setAuthors] = useState<Author[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
-  const [programs, setPrograms] = useState<SocialProgram[]>(INITIAL_SOCIAL_PROGRAMS);
+  const [programs, setPrograms] = useState<SocialProgram[]>([]);
   const [activities, setActivities] = useState<SocialActivity[]>([]);
-  const [staffMembers, setStaffMembers] = useState<StaffMember[]>(INITIAL_STAFF_MEMBERS);
+  const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
   const [viewTotals, setViewTotals] = useState<Map<string, number>>(new Map());
   const [isSampleData, setIsSampleData] = useState<boolean>(false);
   const [publicLoading, setPublicLoading] = useState<boolean>(true);
@@ -131,23 +120,20 @@ function AppShell() {
 
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
 
-  const loadPublicData = useCallback(async () => {
+  const loadPublicData = useCallback(async (options?: { bypassBootstrap?: boolean }) => {
     setPublicError(false);
     try {
-      const [settings, cats, arts, acts] = await Promise.all([
-        fetchPublicSiteSettings(),
-        fetchPublicCategories(),
-        fetchPublicPublishedArticles(),
-        fetchPublicSocialActivities(),
-      ]);
-      setSiteSettings(settings);
-      setCategories(cats.items);
-      setArticles(arts.items);
-      setIsSampleData(arts.isFallback);
-      setActivities(acts.items);
-      void fetchPublicArticleViewTotals()
-        .then((views) => setViewTotals(views))
-        .catch(() => undefined);
+      const boot = await fetchPublicBootstrap(options);
+      setSiteSettings(boot.siteSettings);
+      setCategories(boot.categories);
+      setArticles(boot.articles);
+      setIsSampleData(boot.isSampleData);
+      setActivities(boot.socialActivities);
+      setTimeout(() => {
+        void fetchPublicArticleViewTotals()
+          .then((views) => setViewTotals(views))
+          .catch(() => undefined);
+      }, 250);
     } catch {
       setPublicError(true);
     } finally {
@@ -172,12 +158,15 @@ function AppShell() {
   useEffect(() => {
     if (!needsSecondaryMetadata || secondaryLoaded) return;
     let active = true;
-    Promise.all([
-      fetchPublicTags(),
-      fetchPublicAuthors(),
-      fetchPublicSocialPrograms(),
-      fetchPublicStaffMembers(),
-    ])
+    import('./services/publicSecondaryApi')
+      .then((api) =>
+        Promise.all([
+          api.fetchPublicTags(),
+          api.fetchPublicAuthors(),
+          api.fetchPublicSocialPrograms(),
+          api.fetchPublicStaffMembers(),
+        ])
+      )
       .then(([tgs, auths, progs, staff]) => {
         if (!active) return;
         setTags(tgs);
@@ -206,7 +195,7 @@ function AppShell() {
         <AdminRouter
           onDatabaseMutated={() => {
             setSecondaryLoaded(false);
-            void loadPublicData();
+            void loadPublicData({ bypassBootstrap: true });
           }}
         />
       </Suspense>

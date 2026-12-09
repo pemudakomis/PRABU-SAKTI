@@ -9,6 +9,38 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inline-built-css',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html, ctx) {
+            const bundle = ctx.bundle;
+            if (!bundle) return html;
+            let nextHtml = html;
+            for (const [fileName, chunk] of Object.entries(bundle)) {
+              if (
+                fileName.endsWith('.css') &&
+                chunk.type === 'asset' &&
+                typeof chunk.source === 'string'
+              ) {
+                const escaped = fileName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const linkRe = new RegExp(
+                  `<link[^>]+href=["']/?${escaped}["'][^>]*>`,
+                  'i'
+                );
+                if (linkRe.test(nextHtml)) {
+                  nextHtml = nextHtml.replace(
+                    linkRe,
+                    () => `<style>${chunk.source}</style>`
+                  );
+                }
+              }
+            }
+            return nextHtml;
+          },
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
