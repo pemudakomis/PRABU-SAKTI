@@ -28,7 +28,11 @@ import {
 } from './editorial';
 import { sanitizeArticleHtmlClient } from './editorialLite';
 import { imageUrlFieldSchema } from './validation';
-import { toAbsoluteUrl } from './seo';
+import {
+  isValidGaMeasurementId,
+  isValidGscVerificationToken,
+  toAbsoluteUrl,
+} from './seo';
 import {
   buildNewsSitemapXml,
   buildRobotsTxt,
@@ -41,9 +45,12 @@ import {
   getRateBucketSize,
   getRequestOrigin,
   getWibDateKeyServer,
+  injectSeoIntoHtml,
   isTrustedOriginHost,
   processContactSubmission,
   recordArticleViewServer,
+  resolvePublicPageSeo,
+  SERVER_DEFAULT_OG_IMAGE_PATH,
   signCloudinaryParams,
   validateMediaPayload,
   verifyAdminSetupCode,
@@ -740,6 +747,87 @@ test('signCloudinaryParams, extractCloudinaryAssetInfo, and validateMediaPayload
     else process.env.CLOUDINARY_API_SECRET = prevSecret;
   }
 });
+
+test('isValidGaMeasurementId and isValidGscVerificationToken validate formats strictly', () => {
+  assert.equal(isValidGaMeasurementId('G-12345ABCDE'), true);
+  assert.equal(isValidGaMeasurementId('GT-XYZ987'), true);
+  assert.equal(isValidGaMeasurementId('<script>alert(1)</script>'), false);
+  assert.equal(isValidGaMeasurementId(''), false);
+
+  assert.equal(isValidGscVerificationToken('abcDEF_12345-xyz987654'), true);
+  assert.equal(isValidGscVerificationToken('short'), false);
+  assert.equal(isValidGscVerificationToken('bad token with spaces!'), false);
+});
+
+test('injectSeoIntoHtml replaces baseline head tags, escapes JSON-LD, and injects GA4/GSC cleanly without inline JS', async () => {
+  const sampleHtml = `<!doctype html><html lang="id"><head>
+    <meta charset="UTF-8" />
+    <title>Old Title</title>
+    <meta name="description" content="Old description" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://example.com/" />
+    <meta property="og:title" content="Old" />
+    <meta property="og:image" content="https://example.com/old.png" />
+    <meta name="twitter:image" content="https://example.com/old.png" />
+  </head><body><div id="root"></div></body></html>`;
+
+  const homeSeo = await resolvePublicPageSeo('https://prabusakti.vercel.app', {
+    kind: 'home',
+    skipRemoteLookup: true,
+  });
+  assert.equal(homeSeo.kind, 'html');
+  assert.equal(homeSeo.status, 200);
+  assert.equal(
+    homeSeo.meta.ogImage,
+    `https://prabusakti.vercel.app${SERVER_DEFAULT_OG_IMAGE_PATH}`
+  );
+  assert.equal(homeSeo.meta.jsonLd[0]?.['@type'], 'NewsMediaOrganization');
+
+  const injected = injectSeoIntoHtml(
+    sampleHtml,
+    {
+      ...homeSeo.meta,
+      title: 'Berita <Penting> — PRABU SAKTI',
+      jsonLd: [{ '@type': 'NewsArticle', headline: 'Uji </script><script>alert(1)' }],
+    },
+    { gaId: 'G-TEST123456', gscToken: 'googleSiteVerifyToken_123456' }
+  );
+
+  assert.equal((injected.match(/rel="canonical"/g) ?? []).length, 1);
+  assert.equal((injected.match(/name="description"/g) ?? []).length, 1);
+  assert.equal(injected.includes('Old Title'), false);
+  assert.equal(injected.includes('</script><script>alert(1)'), false);
+  assert.equal(injected.includes('\\u003c/script\\u003e'), true);
+  assert.equal(
+    injected.includes('meta name="google-site-verification" content="googleSiteVerifyToken_123456"'),
+    true
+  );
+  assert.equal(
+    injected.includes('https://www.googletagmanager.com/gtag/js?id=G-TEST123456'),
+    true
+  );
+
+  const searchSeo = await resolvePublicPageSeo('https://prabusakti.vercel.app', {
+    kind: 'search',
+    skipRemoteLookup: true,
+  });
+  assert.equal(searchSeo.kind, 'html');
+  assert.equal(searchSeo.status, 200);
+  assert.equal(searchSeo.meta.noindex, true);
+
+  const notFoundSeo = await resolvePublicPageSeo('https://prabusakti.vercel.app', {
+    kind: 'notfound',
+    skipRemoteLookup: true,
+  });
+  assert.equal(notFoundSeo.kind, 'html');
+  assert.equal(notFoundSeo.status, 404);
+  assert.equal(notFoundSeo.meta.noindex, true);
+
+  const notFoundHtml = injectSeoIntoHtml(sampleHtml, notFoundSeo.meta);
+  assert.equal(notFoundHtml.includes('content="noindex, nofollow"'), true);
+  assert.equal(notFoundHtml.includes('application/ld+json'), false);
+});
+
 
 
 

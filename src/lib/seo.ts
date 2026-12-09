@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { OFFICIAL_LOGO_PATH } from './publicDefaults';
+import { DEFAULT_OG_IMAGE_PATH } from './publicDefaults';
 
 export interface SeoHeadProps {
   title: string;
@@ -9,6 +9,26 @@ export interface SeoHeadProps {
   ogType?: 'website' | 'article';
   noindex?: boolean;
   jsonLd?: Array<Record<string, unknown>>;
+  skipAnalytics?: boolean;
+}
+
+declare global {
+  interface Window {
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
+    __PRABU_GA_INITIALIZED__?: string;
+    __PRABU_LAST_TRACKED_VIEW__?: string;
+  }
+}
+
+export function isValidGaMeasurementId(id: string | null | undefined): boolean {
+  const trimmed = (id ?? '').trim();
+  return /^(G|GT|AW|DC)-[A-Z0-9_-]{4,24}$/i.test(trimmed);
+}
+
+export function isValidGscVerificationToken(token: string | null | undefined): boolean {
+  const trimmed = (token ?? '').trim();
+  return /^[a-zA-Z0-9_-]{10,120}$/.test(trimmed);
 }
 
 export function toAbsoluteUrl(url: string | null | undefined, origin: string): string {
@@ -47,6 +67,55 @@ function setCanonical(href: string) {
   el.setAttribute('href', href);
 }
 
+function ensureGoogleSiteVerificationMeta() {
+  if (typeof document === 'undefined') return;
+  const token = (import.meta.env.VITE_GOOGLE_SITE_VERIFICATION as string | undefined)?.trim();
+  if (!token || !isValidGscVerificationToken(token)) return;
+  setMetaTag('name', 'google-site-verification', token);
+}
+
+function ensureGa4Initialized(): string | null {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+  const rawGaId = (import.meta.env.VITE_GA_ID as string | undefined)?.trim();
+  if (!rawGaId || !isValidGaMeasurementId(rawGaId)) return null;
+
+  const gaSrc = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(rawGaId)}`;
+  if (!document.querySelector(`script[src="${gaSrc}"]`)) {
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = gaSrc;
+    document.head.appendChild(script);
+  }
+
+  window.dataLayer = window.dataLayer || [];
+  if (typeof window.gtag !== 'function') {
+    window.gtag = function gtag(...args: unknown[]) {
+      window.dataLayer!.push(args);
+    };
+  }
+
+  if (window.__PRABU_GA_INITIALIZED__ !== rawGaId) {
+    window.__PRABU_GA_INITIALIZED__ = rawGaId;
+    window.gtag('js', new Date());
+    window.gtag('config', rawGaId, { send_page_view: false });
+  }
+
+  return rawGaId;
+}
+
+function trackGaPageView(canonicalPath: string, title: string, origin: string) {
+  const gaId = ensureGa4Initialized();
+  if (!gaId || typeof window.gtag !== 'function') return;
+  const viewKey = `${canonicalPath}::${title}`;
+  if (window.__PRABU_LAST_TRACKED_VIEW__ === viewKey) return;
+  window.__PRABU_LAST_TRACKED_VIEW__ = viewKey;
+  window.gtag('event', 'page_view', {
+    page_path: canonicalPath,
+    page_location: toAbsoluteUrl(canonicalPath, origin),
+    page_title: title,
+  });
+}
+
 export function useDocumentSeo({
   title,
   description,
@@ -55,12 +124,13 @@ export function useDocumentSeo({
   ogType = 'website',
   noindex = false,
   jsonLd,
+  skipAnalytics = false,
 }: SeoHeadProps) {
   useEffect(() => {
     const origin = getSiteOrigin();
     const canonicalUrl = toAbsoluteUrl(canonicalPath, origin);
     const resolvedOgImage =
-      toAbsoluteUrl(ogImage, origin) || toAbsoluteUrl(OFFICIAL_LOGO_PATH, origin);
+      toAbsoluteUrl(ogImage, origin) || toAbsoluteUrl(DEFAULT_OG_IMAGE_PATH, origin);
 
     document.title = title;
     setMetaTag('name', 'description', description);
@@ -74,6 +144,7 @@ export function useDocumentSeo({
     setMetaTag('name', 'twitter:description', description);
     setMetaTag('name', 'twitter:image', resolvedOgImage);
     setCanonical(canonicalUrl);
+    ensureGoogleSiteVerificationMeta();
 
     const existingScripts = document.querySelectorAll('script[data-prabu-jsonld="true"]');
     existingScripts.forEach((s) => s.remove());
@@ -87,5 +158,9 @@ export function useDocumentSeo({
         document.head.appendChild(script);
       }
     }
-  }, [title, description, canonicalPath, ogImage, ogType, noindex, jsonLd]);
+
+    if (!noindex && !skipAnalytics && !canonicalPath.startsWith('/admin')) {
+      trackGaPageView(canonicalPath, title, origin);
+    }
+  }, [title, description, canonicalPath, ogImage, ogType, noindex, jsonLd, skipAnalytics]);
 }

@@ -6,7 +6,7 @@ import {
   sanitizeArticleHtmlClient,
 } from '../../lib/editorialLite';
 import { AppLink, useRouter } from '../../lib/router';
-import { OFFICIAL_LOGO_PATH } from '../../lib/publicDefaults';
+import { DEFAULT_OG_IMAGE_PATH, OFFICIAL_LOGO_PATH } from '../../lib/publicDefaults';
 import { getSiteOrigin, toAbsoluteUrl, useDocumentSeo } from '../../lib/seo';
 import {
   fetchPublicArticleBySlug,
@@ -94,8 +94,8 @@ export function ArticleDetailPage({
         headline: activeArticle.seoTitle || activeArticle.title,
         description: activeArticle.seoDescription || activeArticle.excerpt,
         image: [
-          toAbsoluteUrl(activeArticle.featuredImageUrl, origin) ||
-            toAbsoluteUrl(OFFICIAL_LOGO_PATH, origin),
+          toAbsoluteUrl(activeArticle.ogImageUrl || activeArticle.featuredImageUrl, origin) ||
+            toAbsoluteUrl(DEFAULT_OG_IMAGE_PATH, origin),
         ],
         datePublished: activeArticle.publishedAt || activeArticle.createdAt,
         dateModified: activeArticle.updatedAt,
@@ -129,6 +129,7 @@ export function ArticleDetailPage({
     ogType: 'article',
     noindex: !loading && !activeArticle,
     jsonLd,
+    skipAnalytics: loading && !activeArticle,
   });
 
   if (loading && !activeArticle) {

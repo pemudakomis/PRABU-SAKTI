@@ -15,9 +15,12 @@ import {
   getAuthSetupStatusServer,
   getClientIp,
   getRequestOrigin,
+  injectSeoIntoHtml,
+  loadBuiltSpaHtmlTemplate,
   processContactSubmission,
   recordArticleViewServer,
   renderSocialMetaHtml,
+  resolvePublicPageSeo,
   validateMediaPayload,
   verifyAdminSetupCode,
 } from './api/_lib/serverBackend.js';
@@ -91,6 +94,26 @@ app.get('/api/seo', async (req, res) => {
     const payload = await generatePublicBootstrapData();
     return res.json(payload);
   }
+  if (type === 'page') {
+    const kind = typeof req.query.kind === 'string' ? req.query.kind : 'notfound';
+    const slug = typeof req.query.slug === 'string' ? req.query.slug : '';
+    const rawPage = Number.parseInt(
+      typeof req.query.page === 'string' ? req.query.page : '1',
+      10
+    );
+    const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
+    const resolution = await resolvePublicPageSeo(origin, { kind, slug, page });
+    if (resolution.kind === 'redirect') {
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+      return res.redirect(301, resolution.location);
+    }
+    const templateHtml = await loadBuiltSpaHtmlTemplate(origin);
+    res.setHeader('Cache-Control', resolution.cacheControl);
+    return res
+      .status(resolution.status)
+      .type('text/html')
+      .send(injectSeoIntoHtml(templateHtml, resolution.meta));
+  }
   if (type === 'robots') {
     return res.type('text/plain').send(buildRobotsTxt(origin));
   }
@@ -157,6 +180,66 @@ app.get('/feed.xml', async (req, res) => {
 
 const SOCIAL_BOT_UA = /(WhatsApp|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot)/i;
 
+const STATIC_PUBLIC_SLUGS = new Set([
+  'tentang-kami',
+  'redaksi',
+  'pedoman-pemberitaan',
+  'kebijakan-koreksi',
+  'kebijakan-privasi',
+  'disclaimer',
+]);
+
+function classifyPublicRouteForSeo(rawPath: string): { kind: string; slug?: string } | null {
+  if (
+    rawPath.startsWith('/api/') ||
+    rawPath.startsWith('/assets/') ||
+    rawPath.startsWith('/src/') ||
+    rawPath.startsWith('/@') ||
+    rawPath.startsWith('/node_modules/') ||
+    rawPath.startsWith('/.well-known/') ||
+    rawPath === '/admin' ||
+    rawPath.startsWith('/admin/') ||
+    rawPath === '/boot.js' ||
+    rawPath === '/robots.txt' ||
+    rawPath === '/llms.txt' ||
+    rawPath === '/sitemap.xml' ||
+    rawPath === '/news-sitemap.xml' ||
+    rawPath === '/feed.xml' ||
+    rawPath === '/favicon.ico' ||
+    rawPath === '/index.html'
+  ) {
+    return null;
+  }
+
+  const lastSegment = rawPath.split('/').pop() ?? '';
+  if (lastSegment.includes('.')) {
+    return null;
+  }
+
+  const normalized = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+  if (normalized === '/') return { kind: 'home' };
+  if (normalized === '/sosial') return { kind: 'social-list' };
+  if (normalized === '/kontak') return { kind: 'contact' };
+  if (normalized === '/pencarian') return { kind: 'search' };
+
+  const trimmedNoLead = normalized.slice(1);
+  if (STATIC_PUBLIC_SLUGS.has(trimmedNoLead)) {
+    return { kind: 'static', slug: trimmedNoLead };
+  }
+
+  const parts = trimmedNoLead.split('/').filter(Boolean);
+  if (parts.length === 2) {
+    const [prefix, slug] = parts;
+    if (prefix === 'berita') return { kind: 'article', slug };
+    if (prefix === 'sosial') return { kind: 'social', slug };
+    if (prefix === 'kategori') return { kind: 'category', slug };
+    if (prefix === 'tag') return { kind: 'tag', slug };
+    if (prefix === 'penulis') return { kind: 'author', slug };
+  }
+
+  return { kind: 'notfound' };
+}
+
 app.get(['/berita/:slug', '/sosial/:slug'], async (req, res, next) => {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
   if (!SOCIAL_BOT_UA.test(ua)) {
@@ -175,6 +258,33 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+
+    app.use(async (req, res, next) => {
+      if (req.method !== 'GET') return next();
+      const route = classifyPublicRouteForSeo(req.path);
+      if (!route) return next();
+      try {
+        const origin = getRequestOrigin(req, PORT);
+        const rawPage = Number.parseInt(
+          typeof req.query.page === 'string' ? req.query.page : '1',
+          10
+        );
+        const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
+        const resolution = await resolvePublicPageSeo(origin, { ...route, page });
+        if (resolution.kind === 'redirect') {
+          return res.redirect(301, resolution.location);
+        }
+        const indexPath = path.resolve(process.cwd(), 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const finalHtml = injectSeoIntoHtml(transformed, resolution.meta);
+        res.setHeader('Cache-Control', resolution.cacheControl);
+        return res.status(resolution.status).type('text/html').send(finalHtml);
+      } catch (err) {
+        return next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
@@ -192,9 +302,28 @@ async function startServer() {
         immutable: true,
       })
     );
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', async (req, res) => {
+      const route = classifyPublicRouteForSeo(req.path);
+      if (!route) {
+        return res.sendFile(path.join(distDir, 'index.html'));
+      }
+      const origin = getRequestOrigin(req, PORT);
+      const rawPage = Number.parseInt(
+        typeof req.query.page === 'string' ? req.query.page : '1',
+        10
+      );
+      const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
+      const resolution = await resolvePublicPageSeo(origin, { ...route, page });
+      if (resolution.kind === 'redirect') {
+        return res.redirect(301, resolution.location);
+      }
+      const templateHtml = await loadBuiltSpaHtmlTemplate(origin);
+      res.setHeader('Cache-Control', resolution.cacheControl);
+      return res
+        .status(resolution.status)
+        .type('text/html')
+        .send(injectSeoIntoHtml(templateHtml, resolution.meta));
     });
   }
 

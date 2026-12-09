@@ -2,13 +2,38 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const gscToken = (env.VITE_GOOGLE_SITE_VERIFICATION || env.GOOGLE_SITE_VERIFICATION || '').trim();
+  const gaId = (env.VITE_GA_ID || env.GA_ID || '').trim();
+  const validGsc = /^[a-zA-Z0-9_-]{10,120}$/.test(gscToken) ? gscToken : '';
+  const validGa = /^(G|GT|AW|DC)-[A-Z0-9_-]{4,24}$/i.test(gaId) ? gaId : '';
+
   return {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inject-analytics-and-verification',
+        transformIndexHtml(html) {
+          let nextHtml = html;
+          if (validGsc && !/name=["']google-site-verification["']/i.test(nextHtml)) {
+            nextHtml = nextHtml.replace(
+              '</head>',
+              `    <meta name="google-site-verification" content="${validGsc}" />\n  </head>`
+            );
+          }
+          if (validGa && !nextHtml.includes('https://www.googletagmanager.com/gtag/js')) {
+            nextHtml = nextHtml.replace(
+              '</head>',
+              `    <script async src="https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(validGa)}"></script>\n  </head>`
+            );
+          }
+          return nextHtml;
+        },
+      },
       {
         name: 'inline-built-css',
         apply: 'build',

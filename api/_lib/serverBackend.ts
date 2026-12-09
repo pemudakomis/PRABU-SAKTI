@@ -1536,6 +1536,70 @@ export async function generateRssFeedXml(origin: string): Promise<string> {
   );
 }
 
+export const SERVER_OFFICIAL_LOGO_PATH = '/assets/prabu-logo-192.png';
+export const SERVER_DEFAULT_OG_IMAGE_PATH = '/assets/prabu-og-default.jpg';
+
+async function findActiveRedirectTargetServer(
+  fromSlug: string,
+  saToken?: string | null
+): Promise<string | null> {
+  if (!fromSlug) return null;
+  const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (saToken) headers.Authorization = `Bearer ${saToken}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(baseUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'redirects' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'fromSlug' },
+                    op: 'EQUAL',
+                    value: { stringValue: fromSlug },
+                  },
+                },
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'active' },
+                    op: 'EQUAL',
+                    value: { booleanValue: true },
+                  },
+                },
+              ],
+            },
+          },
+          limit: 5,
+        },
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{ document?: FirestoreDocRecord }>;
+    for (const r of rows) {
+      const toSlug = r.document?.fields?.toSlug?.stringValue?.trim().toLowerCase() ?? '';
+      if (toSlug && /^[a-z0-9-]+$/.test(toSlug) && toSlug !== fromSlug) {
+        return toSlug;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function renderSocialMetaHtml(
   origin: string,
   kind: 'article' | 'social',
@@ -1546,8 +1610,8 @@ export async function renderSocialMetaHtml(
   const fallbackTitle = 'PRABU SAKTI — Portal Berita & Aksi Sosial';
   const fallbackDesc =
     'Portal berita digital independen dan publikasi kegiatan sosial PRABU SAKTI PEDULI dengan standar redaksi terverifikasi.';
-  const fallbackImg = `${cleanOrigin}/assets/prabu-logo-192.png`;
-  const canonicalUrl = `${cleanOrigin}/${kind === 'social' ? 'sosial' : 'berita'}/${cleanSlug}`;
+  const fallbackImg = `${cleanOrigin}${SERVER_DEFAULT_OG_IMAGE_PATH}`;
+  let canonicalUrl = `${cleanOrigin}/${kind === 'social' ? 'sosial' : 'berita'}/${cleanSlug}`;
 
   let title = fallbackTitle;
   let description = fallbackDesc;
@@ -1557,72 +1621,87 @@ export async function renderSocialMetaHtml(
   if (cleanSlug) {
     const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
     const collectionId = kind === 'social' ? 'socialActivities' : 'articles';
-    const filters = [
-      {
-        fieldFilter: {
-          field: { fieldPath: 'slug' },
-          op: 'EQUAL',
-          value: { stringValue: cleanSlug },
+    const querySingleDoc = async (targetSlug: string) => {
+      const filters = [
+        {
+          fieldFilter: {
+            field: { fieldPath: 'slug' },
+            op: 'EQUAL',
+            value: { stringValue: targetSlug },
+          },
         },
-      },
-      {
-        fieldFilter: {
-          field: { fieldPath: 'status' },
-          op: 'EQUAL',
-          value: { stringValue: 'PUBLISHED' },
+        {
+          fieldFilter: {
+            field: { fieldPath: 'status' },
+            op: 'EQUAL',
+            value: { stringValue: 'PUBLISHED' },
+          },
         },
-      },
-    ];
-    if (kind === 'social') {
-      filters.push({
-        fieldFilter: {
-          field: { fieldPath: 'publicationConsentConfirmed' },
-          op: 'EQUAL',
-          value: { booleanValue: true } as unknown as { stringValue: string },
-        },
-      });
-    }
-
-    try {
+      ];
+      if (kind === 'social') {
+        filters.push({
+          fieldFilter: {
+            field: { fieldPath: 'publicationConsentConfirmed' },
+            op: 'EQUAL',
+            value: { booleanValue: true } as unknown as { stringValue: string },
+          },
+        });
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
-      const res = await fetch(
-        `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            structuredQuery: {
-              from: [{ collectionId }],
-              where: { compositeFilter: { op: 'AND', filters } },
-              limit: 1,
-            },
-          }),
-          signal: controller.signal,
-        }
-      );
-      clearTimeout(timer);
-      if (res.ok) {
-        const rows = (await res.json()) as Array<{ document?: FirestoreDocRecord }>;
-        const fields = rows.find((r) => r.document?.fields)?.document?.fields;
-        if (fields && !fields.deletedAt?.timestampValue) {
-          const docTitle = fields.seoTitle?.stringValue || fields.title?.stringValue;
-          const docDesc =
-            fields.seoDescription?.stringValue ||
-            fields.excerpt?.stringValue ||
-            fields.reportSummary?.stringValue;
-          const docImg =
-            fields.ogImageUrl?.stringValue ||
-            fields.featuredImageUrl?.stringValue ||
-            fields.coverImageUrl?.stringValue;
-
-          if (docTitle) title = `${docTitle} — PRABU SAKTI`;
-          if (docDesc) description = docDesc.slice(0, 320);
-          if (docImg && !/^data:/i.test(docImg)) {
-            image = /^https?:\/\//i.test(docImg)
-              ? docImg
-              : `${cleanOrigin}${docImg.startsWith('/') ? docImg : `/${docImg}`}`;
+      try {
+        const res = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              structuredQuery: {
+                from: [{ collectionId }],
+                where: { compositeFilter: { op: 'AND', filters } },
+                limit: 1,
+              },
+            }),
+            signal: controller.signal,
           }
+        );
+        if (!res.ok) return null;
+        const rows = (await res.json()) as Array<{ document?: FirestoreDocRecord }>;
+        return rows.find((r) => r.document?.fields)?.document?.fields ?? null;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      let fields = await querySingleDoc(cleanSlug);
+      if ((!fields || fields.deletedAt?.timestampValue) && kind === 'article') {
+        const redirectTarget = await findActiveRedirectTargetServer(cleanSlug);
+        if (redirectTarget) {
+          const redirectedFields = await querySingleDoc(redirectTarget);
+          if (redirectedFields && !redirectedFields.deletedAt?.timestampValue) {
+            fields = redirectedFields;
+            canonicalUrl = `${cleanOrigin}/berita/${redirectTarget}`;
+          }
+        }
+      }
+      if (fields && !fields.deletedAt?.timestampValue) {
+        const docTitle = fields.seoTitle?.stringValue || fields.title?.stringValue;
+        const docDesc =
+          fields.seoDescription?.stringValue ||
+          fields.excerpt?.stringValue ||
+          fields.reportSummary?.stringValue;
+        const docImg =
+          fields.ogImageUrl?.stringValue ||
+          fields.featuredImageUrl?.stringValue ||
+          fields.coverImageUrl?.stringValue;
+
+        if (docTitle) title = `${docTitle} — PRABU SAKTI`;
+        if (docDesc) description = docDesc.slice(0, 320);
+        if (docImg && !/^data:/i.test(docImg)) {
+          image = /^https?:\/\//i.test(docImg)
+            ? docImg
+            : `${cleanOrigin}${docImg.startsWith('/') ? docImg : `/${docImg}`}`;
         }
       }
     } catch {
@@ -1641,6 +1720,7 @@ export async function renderSocialMetaHtml(
     <meta property="og:description" content="${escapeHtmlAttr(description)}" />
     <meta property="og:type" content="${ogType}" />
     <meta property="og:locale" content="id_ID" />
+    <meta property="og:site_name" content="PRABU SAKTI" />
     <meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />
     <meta property="og:image" content="${escapeHtmlAttr(image)}" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -2171,4 +2251,913 @@ export async function recordArticleViewServer(
   }
   return { status: 200, body: { ok: true, recorded: false } };
 }
+
+export interface SeoPageMetadata {
+  title: string;
+  description: string;
+  canonicalUrl: string;
+  ogType: 'website' | 'article';
+  ogImage: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
+  noindex: boolean;
+  jsonLd: Array<Record<string, unknown>>;
+}
+
+export type SeoPageResolution =
+  | { kind: 'redirect'; status: 301; location: string }
+  | { kind: 'html'; status: 200 | 404; cacheControl: string; meta: SeoPageMetadata };
+
+const STATIC_PAGE_DEFAULTS: Record<string, { title: string; description: string }> = {
+  'tentang-kami': {
+    title: 'Tentang Kami',
+    description:
+      'Profil PRABU SAKTI sebagai portal berita independen serta ruang publikasi terpisah program sosial PRABU SAKTI PEDULI.',
+  },
+  redaksi: {
+    title: 'Susunan Redaksi',
+    description:
+      'Susunan penanggung jawab, pemimpin redaksi, editor, dan tim jurnalis PRABU SAKTI.',
+  },
+  'pedoman-pemberitaan': {
+    title: 'Pedoman Pemberitaan & Kode Etik',
+    description:
+      'Standar verifikasi, prinsip independensi ruang redaksi, serta pemisahan konten berita dan kegiatan organisasi.',
+  },
+  'kebijakan-koreksi': {
+    title: 'Kebijakan Koreksi & Hak Jawab',
+    description:
+      'Mekanisme ralat berita, permohonan klarifikasi, dan pemenuhan hak jawab pembaca sesuai Kode Etik Jurnalistik.',
+  },
+  'kebijakan-privasi': {
+    title: 'Kebijakan Privasi',
+    description:
+      'Kebijakan perlindungan data pembaca, pengiriman formulir kontak, serta privasi penerima manfaat kegiatan sosial.',
+  },
+  disclaimer: {
+    title: 'Disclaimer & Sanggahan',
+    description:
+      'Ketentuan tanggung jawab redaksional, akurasi tautan eksternal, dan batasan informasi publik pada portal PRABU SAKTI.',
+  },
+};
+
+function resolveAbsoluteServerImageUrl(
+  rawUrl: unknown,
+  origin: string
+): { url: string; isDefault: boolean } {
+  const cleanOrigin = origin.replace(/\/$/, '');
+  const str = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!str || /^data:/i.test(str)) {
+    return { url: `${cleanOrigin}${SERVER_DEFAULT_OG_IMAGE_PATH}`, isDefault: true };
+  }
+  if (/^https?:\/\//i.test(str)) {
+    return { url: str, isDefault: false };
+  }
+  return {
+    url: `${cleanOrigin}${str.startsWith('/') ? str : `/${str}`}`,
+    isDefault: str === SERVER_DEFAULT_OG_IMAGE_PATH,
+  };
+}
+
+function sanitizeJsonLdScriptContent(obj: Record<string, unknown>): string {
+  return JSON.stringify(obj)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+}
+
+export function injectSeoIntoHtml(
+  htmlTemplate: string,
+  meta: SeoPageMetadata,
+  envOverrides?: { gscToken?: string; gaId?: string }
+): string {
+  let nextHtml = htmlTemplate
+    .replace(/<title>[\s\S]*?<\/title>\s*/gi, '')
+    .replace(/<meta\b[^>]*\bname=["'](?:description|robots)["'][^>]*\/?>\s*/gi, '')
+    .replace(/<link\b[^>]*\brel=["']canonical["'][^>]*\/?>\s*/gi, '')
+    .replace(/<meta\b[^>]*\bproperty=["']og:[^"']+["'][^>]*\/?>\s*/gi, '')
+    .replace(/<meta\b[^>]*\bname=["']twitter:[^"']+["'][^>]*\/?>\s*/gi, '')
+    .replace(/<script\b[^>]*\btype=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>\s*/gi, '');
+
+  const rawGsc = (
+    envOverrides?.gscToken ??
+    process.env.VITE_GOOGLE_SITE_VERIFICATION ??
+    process.env.GOOGLE_SITE_VERIFICATION ??
+    ''
+  ).trim();
+  const validGsc = /^[a-zA-Z0-9_-]{10,120}$/.test(rawGsc) ? rawGsc : '';
+
+  const rawGa = (
+    envOverrides?.gaId ??
+    process.env.VITE_GA_ID ??
+    process.env.GA_ID ??
+    ''
+  ).trim();
+  const validGa = /^(G|GT|AW|DC)-[A-Z0-9_-]{4,24}$/i.test(rawGa) ? rawGa : '';
+
+  if (validGsc) {
+    nextHtml = nextHtml.replace(
+      /<meta\b[^>]*\bname=["']google-site-verification["'][^>]*\/?>\s*/gi,
+      ''
+    );
+  }
+
+  const headLines: string[] = [
+    `    <title>${escapeHtmlAttr(meta.title)}</title>`,
+    `    <meta name="description" content="${escapeHtmlAttr(meta.description)}" />`,
+    `    <meta name="robots" content="${meta.noindex ? 'noindex, nofollow' : 'index, follow'}" />`,
+    `    <link rel="canonical" href="${escapeHtmlAttr(meta.canonicalUrl)}" />`,
+    `    <meta property="og:title" content="${escapeHtmlAttr(meta.title)}" />`,
+    `    <meta property="og:description" content="${escapeHtmlAttr(meta.description)}" />`,
+    `    <meta property="og:type" content="${meta.ogType}" />`,
+    `    <meta property="og:locale" content="id_ID" />`,
+    `    <meta property="og:site_name" content="PRABU SAKTI" />`,
+    `    <meta property="og:url" content="${escapeHtmlAttr(meta.canonicalUrl)}" />`,
+    `    <meta property="og:image" content="${escapeHtmlAttr(meta.ogImage)}" />`,
+  ];
+
+  if (meta.ogImageWidth && meta.ogImageHeight) {
+    headLines.push(
+      `    <meta property="og:image:width" content="${meta.ogImageWidth}" />`,
+      `    <meta property="og:image:height" content="${meta.ogImageHeight}" />`
+    );
+  }
+
+  headLines.push(
+    `    <meta name="twitter:card" content="summary_large_image" />`,
+    `    <meta name="twitter:title" content="${escapeHtmlAttr(meta.title)}" />`,
+    `    <meta name="twitter:description" content="${escapeHtmlAttr(meta.description)}" />`,
+    `    <meta name="twitter:image" content="${escapeHtmlAttr(meta.ogImage)}" />`
+  );
+
+  if (validGsc) {
+    headLines.push(
+      `    <meta name="google-site-verification" content="${escapeHtmlAttr(validGsc)}" />`
+    );
+  }
+
+  if (validGa && !nextHtml.includes('https://www.googletagmanager.com/gtag/js')) {
+    headLines.push(
+      `    <script async src="https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(validGa)}"></script>`
+    );
+  }
+
+  if (!meta.noindex && meta.jsonLd.length > 0) {
+    for (const item of meta.jsonLd) {
+      headLines.push(
+        `    <script type="application/ld+json" data-prabu-jsonld="true">${sanitizeJsonLdScriptContent(item)}</script>`
+      );
+    }
+  }
+
+  const headBlock = `${headLines.join('\n')}\n  </head>`;
+  if (/<\/head>/i.test(nextHtml)) {
+    return nextHtml.replace(/<\/head>/i, () => headBlock);
+  }
+  return `${headLines.join('\n')}\n${nextHtml}`;
+}
+
+async function queryFirestorePublicStrict(
+  structuredQuery: Record<string, unknown>,
+  timeoutMs = 3500,
+  saToken?: string | null
+): Promise<
+  | { ok: true; docs: Array<{ id: string; data: Record<string, unknown> }> }
+  | { ok: false }
+> {
+  const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (saToken) headers.Authorization = `Bearer ${saToken}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(baseUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ structuredQuery }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return { ok: false };
+    const rows = (await res.json()) as Array<{ document?: FirestoreDocRecord }>;
+    const docs: Array<{ id: string; data: Record<string, unknown> }> = [];
+    for (const row of rows) {
+      if (!row.document?.fields) continue;
+      const fullName = row.document.name ?? '';
+      const id = fullName.split('/').pop() ?? '';
+      docs.push({ id, data: decodeServerFirestoreFields(row.document.fields) });
+    }
+    return { ok: true, docs };
+  } catch {
+    return { ok: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let cachedSiteMetaSummary: {
+  expiresAt: number;
+  siteName: string;
+  tagline: string;
+  description: string;
+} | null = null;
+
+async function getSiteMetaSummaryServer(saToken?: string | null): Promise<{
+  siteName: string;
+  tagline: string;
+  description: string;
+}> {
+  const now = Date.now();
+  if (cachedSiteMetaSummary && cachedSiteMetaSummary.expiresAt > now) {
+    return cachedSiteMetaSummary;
+  }
+  const res = await queryFirestorePublicStrict(
+    { from: [{ collectionId: 'siteSettings' }], limit: 5 },
+    2500,
+    saToken
+  );
+  const match = res.ok
+    ? res.docs.find((d) => d.id === 'global') ?? res.docs[0]
+    : undefined;
+  const summary = {
+    expiresAt: now + 60_000,
+    siteName: String(match?.data?.siteName ?? BOOTSTRAP_DEFAULT_SITE_SETTING.siteName),
+    tagline: String(match?.data?.tagline ?? BOOTSTRAP_DEFAULT_SITE_SETTING.tagline),
+    description: String(match?.data?.description ?? BOOTSTRAP_DEFAULT_SITE_SETTING.description),
+  };
+  cachedSiteMetaSummary = summary;
+  return summary;
+}
+
+function buildNotFoundSeoMeta(cleanOrigin: string, siteName: string): SeoPageMetadata {
+  return {
+    title: `Halaman Tidak Ditemukan — ${siteName}`,
+    description: 'Halaman yang Anda cari tidak tersedia atau belum dipublikasikan di portal PRABU SAKTI.',
+    canonicalUrl: `${cleanOrigin}/404`,
+    ogType: 'website',
+    ogImage: `${cleanOrigin}${SERVER_DEFAULT_OG_IMAGE_PATH}`,
+    ogImageWidth: 1200,
+    ogImageHeight: 630,
+    noindex: true,
+    jsonLd: [],
+  };
+}
+
+export async function resolvePublicPageSeo(
+  origin: string,
+  params: {
+    kind?: string;
+    slug?: string;
+    page?: number;
+    path?: string;
+    skipRemoteLookup?: boolean;
+  }
+): Promise<SeoPageResolution> {
+  const cleanOrigin = origin.replace(/\/$/, '');
+  const kind = (params.kind ?? 'notfound').trim().toLowerCase();
+  const cleanSlug = (params.slug ?? '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const pageNum = Number.isFinite(params.page) && (params.page ?? 1) > 1 ? Math.floor(params.page!) : 1;
+
+  if (kind === 'notfound') {
+    return {
+      kind: 'html',
+      status: 404,
+      cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+      meta: buildNotFoundSeoMeta(cleanOrigin, BOOTSTRAP_DEFAULT_SITE_SETTING.siteName),
+    };
+  }
+
+  if (kind === 'search') {
+    return {
+      kind: 'html',
+      status: 200,
+      cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+      meta: {
+        title: `Pencarian Berita — ${BOOTSTRAP_DEFAULT_SITE_SETTING.siteName}`,
+        description: 'Telusuri arsip berita dan publikasi kegiatan sosial PRABU SAKTI.',
+        canonicalUrl: `${cleanOrigin}/pencarian`,
+        ogType: 'website',
+        ogImage: `${cleanOrigin}${SERVER_DEFAULT_OG_IMAGE_PATH}`,
+        ogImageWidth: 1200,
+        ogImageHeight: 630,
+        noindex: true,
+        jsonLd: [],
+      },
+    };
+  }
+
+  const saToken = params.skipRemoteLookup ? null : await getOptionalServiceAccountAccessToken();
+  const siteSummary = params.skipRemoteLookup
+    ? {
+        siteName: BOOTSTRAP_DEFAULT_SITE_SETTING.siteName,
+        tagline: BOOTSTRAP_DEFAULT_SITE_SETTING.tagline,
+        description: BOOTSTRAP_DEFAULT_SITE_SETTING.description,
+      }
+    : await getSiteMetaSummaryServer(saToken);
+  const defaultOg = `${cleanOrigin}${SERVER_DEFAULT_OG_IMAGE_PATH}`;
+
+  if (kind === 'home') {
+    return {
+      kind: 'html',
+      status: 200,
+      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      meta: {
+        title: `${siteSummary.siteName} — Portal Berita & Aksi Sosial`,
+        description: siteSummary.description,
+        canonicalUrl: `${cleanOrigin}/`,
+        ogType: 'website',
+        ogImage: defaultOg,
+        ogImageWidth: 1200,
+        ogImageHeight: 630,
+        noindex: false,
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'NewsMediaOrganization',
+            name: siteSummary.siteName,
+            url: cleanOrigin,
+            logo: `${cleanOrigin}${SERVER_OFFICIAL_LOGO_PATH}`,
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'WebSite',
+            name: siteSummary.siteName,
+            url: cleanOrigin,
+            potentialAction: {
+              '@type': 'SearchAction',
+              target: `${cleanOrigin}/pencarian?q={search_term_string}`,
+              'query-input': 'required name=search_term_string',
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  if (kind === 'social-list') {
+    return {
+      kind: 'html',
+      status: 200,
+      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      meta: {
+        title: `PRABU SAKTI PEDULI — Publikasi Aksi Sosial | ${siteSummary.siteName}`,
+        description:
+          'Dokumentasi kegiatan sosial, penyaluran bantuan kemanusiaan, dan laporan program PRABU SAKTI PEDULI.',
+        canonicalUrl: `${cleanOrigin}/sosial`,
+        ogType: 'website',
+        ogImage: defaultOg,
+        ogImageWidth: 1200,
+        ogImageHeight: 630,
+        noindex: false,
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Beranda', item: cleanOrigin },
+              { '@type': 'ListItem', position: 2, name: 'Aksi Sosial', item: `${cleanOrigin}/sosial` },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  if (kind === 'contact') {
+    return {
+      kind: 'html',
+      status: 200,
+      cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
+      meta: {
+        title: `Kontak & Hak Jawab — ${siteSummary.siteName}`,
+        description: 'Hubungi redaksi PRABU SAKTI untuk pengiriman informasi, hak jawab, atau kolaborasi aksi sosial.',
+        canonicalUrl: `${cleanOrigin}/kontak`,
+        ogType: 'website',
+        ogImage: defaultOg,
+        ogImageWidth: 1200,
+        ogImageHeight: 630,
+        noindex: false,
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Beranda', item: cleanOrigin },
+              { '@type': 'ListItem', position: 2, name: 'Kontak', item: `${cleanOrigin}/kontak` },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  if (kind === 'static') {
+    const def = STATIC_PAGE_DEFAULTS[cleanSlug];
+    if (!def) {
+      return {
+        kind: 'html',
+        status: 404,
+        cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+        meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
+      };
+    }
+    const res = params.skipRemoteLookup
+      ? { ok: false as const }
+      : await queryFirestorePublicStrict(
+          {
+            from: [{ collectionId: 'contentPages' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'slug' },
+                op: 'EQUAL',
+                value: { stringValue: cleanSlug },
+              },
+            },
+            limit: 1,
+          },
+          2500,
+          saToken
+        );
+    const data = res.ok ? res.docs[0]?.data : undefined;
+    const rawTitle = String(data?.seoTitle || data?.title || def.title);
+    const pageTitle = rawTitle.includes(siteSummary.siteName)
+      ? rawTitle
+      : `${rawTitle} — ${siteSummary.siteName}`;
+    const pageDesc = String(data?.seoDescription || data?.subtitle || def.description).slice(0, 320);
+
+    return {
+      kind: 'html',
+      status: 200,
+      cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
+      meta: {
+        title: pageTitle,
+        description: pageDesc,
+        canonicalUrl: `${cleanOrigin}/${cleanSlug}`,
+        ogType: 'website',
+        ogImage: defaultOg,
+        ogImageWidth: 1200,
+        ogImageHeight: 630,
+        noindex: false,
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Beranda', item: cleanOrigin },
+              {
+                '@type': 'ListItem',
+                position: 2,
+                name: String(data?.title || def.title),
+                item: `${cleanOrigin}/${cleanSlug}`,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  if (!cleanSlug || cleanSlug.length < 2) {
+    return {
+      kind: 'html',
+      status: 404,
+      cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+      meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
+    };
+  }
+
+  if (kind === 'article') {
+    const res = params.skipRemoteLookup
+      ? { ok: false as const }
+      : await queryFirestorePublicStrict(
+          {
+            from: [{ collectionId: 'articles' }],
+            where: {
+              compositeFilter: {
+                op: 'AND',
+                filters: [
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'slug' },
+                      op: 'EQUAL',
+                      value: { stringValue: cleanSlug },
+                    },
+                  },
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'status' },
+                      op: 'EQUAL',
+                      value: { stringValue: 'PUBLISHED' },
+                    },
+                  },
+                ],
+              },
+            },
+            limit: 1,
+          },
+          3500,
+          saToken
+        );
+
+    if (!res.ok) {
+      return {
+        kind: 'html',
+        status: 200,
+        cacheControl: 'no-store',
+        meta: {
+          title: `${siteSummary.siteName} — Portal Berita & Aksi Sosial`,
+          description: siteSummary.description,
+          canonicalUrl: `${cleanOrigin}/berita/${cleanSlug}`,
+          ogType: 'article',
+          ogImage: defaultOg,
+          ogImageWidth: 1200,
+          ogImageHeight: 630,
+          noindex: false,
+          jsonLd: [],
+        },
+      };
+    }
+
+    const doc = res.docs.find((d) => !d.data.deletedAt);
+    if (!doc) {
+      const toSlug = await findActiveRedirectTargetServer(cleanSlug, saToken);
+      if (toSlug) {
+        return { kind: 'redirect', status: 301, location: `/berita/${toSlug}` };
+      }
+      return {
+        kind: 'html',
+        status: 404,
+        cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+        meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
+      };
+    }
+
+    const a = doc.data;
+    const rawHeadline = String(a.seoTitle || a.title || siteSummary.siteName);
+    const title = rawHeadline.includes(siteSummary.siteName)
+      ? rawHeadline
+      : `${rawHeadline} — ${siteSummary.siteName}`;
+    const description = String(
+      a.seoDescription || a.excerpt || siteSummary.description
+    ).slice(0, 320);
+    const articleSlug = String(a.slug || cleanSlug);
+    const canonicalUrl = `${cleanOrigin}/berita/${articleSlug}`;
+    const resolvedImg = resolveAbsoluteServerImageUrl(
+      a.ogImageUrl || a.featuredImageUrl,
+      cleanOrigin
+    );
+    const categoryName = String(a.categoryName || 'Berita');
+    const categorySlug = String(a.categorySlug || 'nasional');
+    const authorName = String(a.authorName || 'Redaksi PRABU SAKTI');
+    const authorSlug = String(a.authorSlug || 'redaksi');
+    const datePublished = String(a.publishedAt || a.createdAt || new Date().toISOString());
+    const dateModified = String(a.updatedAt || datePublished);
+
+    return {
+      kind: 'html',
+      status: 200,
+      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      meta: {
+        title,
+        description,
+        canonicalUrl,
+        ogType: 'article',
+        ogImage: resolvedImg.url,
+        ...(resolvedImg.isDefault ? { ogImageWidth: 1200, ogImageHeight: 630 } : {}),
+        noindex: false,
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Beranda', item: cleanOrigin },
+              {
+                '@type': 'ListItem',
+                position: 2,
+                name: categoryName,
+                item: `${cleanOrigin}/kategori/${categorySlug}`,
+              },
+              {
+                '@type': 'ListItem',
+                position: 3,
+                name: String(a.title || rawHeadline),
+                item: canonicalUrl,
+              },
+            ],
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'NewsArticle',
+            headline: rawHeadline,
+            description,
+            image: [resolvedImg.url],
+            datePublished,
+            dateModified,
+            mainEntityOfPage: {
+              '@type': 'WebPage',
+              '@id': canonicalUrl,
+            },
+            author: {
+              '@type': 'Person',
+              name: authorName,
+              url: `${cleanOrigin}/penulis/${authorSlug}`,
+            },
+            publisher: {
+              '@type': 'NewsMediaOrganization',
+              name: siteSummary.siteName,
+              logo: {
+                '@type': 'ImageObject',
+                url: `${cleanOrigin}${SERVER_OFFICIAL_LOGO_PATH}`,
+              },
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  if (kind === 'social') {
+    const res = params.skipRemoteLookup
+      ? { ok: false as const }
+      : await queryFirestorePublicStrict(
+          {
+            from: [{ collectionId: 'socialActivities' }],
+            where: {
+              compositeFilter: {
+                op: 'AND',
+                filters: [
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'slug' },
+                      op: 'EQUAL',
+                      value: { stringValue: cleanSlug },
+                    },
+                  },
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'status' },
+                      op: 'EQUAL',
+                      value: { stringValue: 'PUBLISHED' },
+                    },
+                  },
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'publicationConsentConfirmed' },
+                      op: 'EQUAL',
+                      value: { booleanValue: true },
+                    },
+                  },
+                ],
+              },
+            },
+            limit: 1,
+          },
+          3500,
+          saToken
+        );
+
+    if (!res.ok) {
+      return {
+        kind: 'html',
+        status: 200,
+        cacheControl: 'no-store',
+        meta: {
+          title: `Aksi Sosial — ${siteSummary.siteName}`,
+          description: siteSummary.description,
+          canonicalUrl: `${cleanOrigin}/sosial/${cleanSlug}`,
+          ogType: 'website',
+          ogImage: defaultOg,
+          ogImageWidth: 1200,
+          ogImageHeight: 630,
+          noindex: false,
+          jsonLd: [],
+        },
+      };
+    }
+
+    const doc = res.docs.find((d) => !d.data.deletedAt);
+    if (!doc) {
+      return {
+        kind: 'html',
+        status: 404,
+        cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+        meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
+      };
+    }
+
+    const s = doc.data;
+    const rawTitle = String(s.title || 'Aksi Sosial');
+    const description = String(
+      s.reportSummary || `Laporan aksi sosial ${rawTitle} di ${String(s.region || 'Indonesia')}.`
+    ).slice(0, 320);
+    const resolvedImg = resolveAbsoluteServerImageUrl(s.coverImageUrl, cleanOrigin);
+    const canonicalUrl = `${cleanOrigin}/sosial/${String(s.slug || cleanSlug)}`;
+
+    return {
+      kind: 'html',
+      status: 200,
+      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      meta: {
+        title: `${rawTitle} — PRABU SAKTI PEDULI`,
+        description,
+        canonicalUrl,
+        ogType: 'article',
+        ogImage: resolvedImg.url,
+        ...(resolvedImg.isDefault ? { ogImageWidth: 1200, ogImageHeight: 630 } : {}),
+        noindex: false,
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Beranda', item: cleanOrigin },
+              { '@type': 'ListItem', position: 2, name: 'Aksi Sosial', item: `${cleanOrigin}/sosial` },
+              { '@type': 'ListItem', position: 3, name: rawTitle, item: canonicalUrl },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  if (kind === 'category' || kind === 'tag' || kind === 'author') {
+    const collectionId =
+      kind === 'category' ? 'categories' : kind === 'tag' ? 'tags' : 'authors';
+    const baseSegment =
+      kind === 'category' ? 'kategori' : kind === 'tag' ? 'tag' : 'penulis';
+
+    const res = params.skipRemoteLookup
+      ? { ok: false as const }
+      : await queryFirestorePublicStrict(
+          {
+            from: [{ collectionId }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'slug' },
+                op: 'EQUAL',
+                value: { stringValue: cleanSlug },
+              },
+            },
+            limit: 1,
+          },
+          3000,
+          saToken
+        );
+
+    const fallbackCat =
+      kind === 'category'
+        ? BOOTSTRAP_DEFAULT_CATEGORIES.find((c) => c.slug === cleanSlug)
+        : undefined;
+
+    if (!res.ok && !fallbackCat) {
+      return {
+        kind: 'html',
+        status: 200,
+        cacheControl: 'no-store',
+        meta: {
+          title: `${siteSummary.siteName} — Portal Berita & Aksi Sosial`,
+          description: siteSummary.description,
+          canonicalUrl: `${cleanOrigin}/${baseSegment}/${cleanSlug}${pageNum > 1 ? `?page=${pageNum}` : ''}`,
+          ogType: 'website',
+          ogImage: defaultOg,
+          ogImageWidth: 1200,
+          ogImageHeight: 630,
+          noindex: false,
+          jsonLd: [],
+        },
+      };
+    }
+
+    const doc = res.ok ? res.docs[0]?.data : undefined;
+    if (!doc && !fallbackCat) {
+      return {
+        kind: 'html',
+        status: 404,
+        cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+        meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
+      };
+    }
+
+    const entityName = String(doc?.name || fallbackCat?.name || cleanSlug);
+    const label = kind === 'tag' ? `Topik: #${entityName}` : entityName;
+    const description = String(
+      doc?.description ||
+        doc?.bio ||
+        (kind === 'category'
+          ? `Kumpulan berita rubrik ${entityName}.`
+          : kind === 'tag'
+            ? `Berita dan laporan dengan topik ${label}.`
+            : `Profil penulis dan daftar tulisan ${entityName}.`)
+    ).slice(0, 320);
+
+    const basePathUrl = `${cleanOrigin}/${baseSegment}/${cleanSlug}`;
+    const canonicalUrl = pageNum > 1 ? `${basePathUrl}?page=${pageNum}` : basePathUrl;
+    const jsonLd: Array<Record<string, unknown>> = [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Beranda', item: cleanOrigin },
+          { '@type': 'ListItem', position: 2, name: label, item: basePathUrl },
+        ],
+      },
+    ];
+    if (kind === 'author' && doc) {
+      jsonLd.push({
+        '@context': 'https://schema.org',
+        '@type': 'Person',
+        name: entityName,
+        jobTitle: String(doc.roleTitle || 'Jurnalis'),
+        url: basePathUrl,
+      });
+    }
+
+    return {
+      kind: 'html',
+      status: 200,
+      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      meta: {
+        title: `${label} — ${siteSummary.siteName}`,
+        description,
+        canonicalUrl,
+        ogType: 'website',
+        ogImage: defaultOg,
+        ogImageWidth: 1200,
+        ogImageHeight: 630,
+        noindex: false,
+        jsonLd,
+      },
+    };
+  }
+
+  return {
+    kind: 'html',
+    status: 404,
+    cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+    meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
+  };
+}
+
+let cachedBuiltHtmlTemplate: string | null = null;
+
+export async function loadBuiltSpaHtmlTemplate(origin: string): Promise<string> {
+  if (cachedBuiltHtmlTemplate) {
+    return cachedBuiltHtmlTemplate;
+  }
+
+  const candidatePaths = [
+    path.resolve(process.cwd(), 'dist', 'index.html'),
+    path.resolve(process.cwd(), 'index.html'),
+  ];
+
+  for (const filePath of candidatePaths) {
+    try {
+      if (fs.existsSync(filePath)) {
+        const content = fs.readFileSync(filePath, 'utf8');
+        if (content.includes('</head>')) {
+          if (filePath.includes(`${path.sep}dist${path.sep}`)) {
+            cachedBuiltHtmlTemplate = content;
+          }
+          return content;
+        }
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const cleanOrigin = origin.replace(/\/$/, '');
+    const res = await fetch(`${cleanOrigin}/index.html`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const content = await res.text();
+      if (content.includes('</head>')) {
+        cachedBuiltHtmlTemplate = content;
+        return content;
+      }
+    }
+  } catch {
+    // Minimal safe HTML fallback
+  }
+
+  return `<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>PRABU SAKTI — Portal Berita &amp; Aksi Sosial</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>`;
+}
+
 

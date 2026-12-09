@@ -41,7 +41,7 @@ export function HomePage({
     () => [
       {
         '@context': 'https://schema.org',
-        '@type': 'Organization',
+        '@type': 'NewsMediaOrganization',
         name: siteSettings.siteName,
         url: origin,
         logo: `${origin}${OFFICIAL_LOGO_PATH}`,

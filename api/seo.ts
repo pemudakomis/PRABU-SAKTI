@@ -1,11 +1,15 @@
 import {
+  applySecurityHeaders,
   buildRobotsTxt,
   generateNewsSitemapXml,
   generatePublicBootstrapData,
   generateRssFeedXml,
   generateSitemapXml,
   getRequestOrigin,
+  injectSeoIntoHtml,
+  loadBuiltSpaHtmlTemplate,
   renderSocialMetaHtml,
+  resolvePublicPageSeo,
   sendJson,
   sendText,
   type NodeHttpRequestLike,
@@ -39,6 +43,29 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
     res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=300');
     const payload = await generatePublicBootstrapData();
     sendJson(res, 200, payload);
+    return;
+  }
+
+  if (type === 'page') {
+    const kind = getQueryParam(req, 'kind') || 'notfound';
+    const slug = getQueryParam(req, 'slug');
+    const rawPage = Number.parseInt(getQueryParam(req, 'page') || '1', 10);
+    const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
+
+    const resolution = await resolvePublicPageSeo(origin, { kind, slug, page });
+    if (resolution.kind === 'redirect') {
+      applySecurityHeaders(res);
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+      res.setHeader('Location', resolution.location);
+      res.statusCode = 301;
+      res.end?.();
+      return;
+    }
+
+    const templateHtml = await loadBuiltSpaHtmlTemplate(origin);
+    const finalHtml = injectSeoIntoHtml(templateHtml, resolution.meta);
+    res.setHeader('Cache-Control', resolution.cacheControl);
+    sendText(res, resolution.status, 'text/html', finalHtml);
     return;
   }
 

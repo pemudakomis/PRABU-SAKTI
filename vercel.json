@@ -3,6 +3,12 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "trailingSlash": false,
+  "functions": {
+    "api/seo.ts": {
+      "includeFiles": "dist/index.html"
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/publish-scheduled",
@@ -61,7 +67,7 @@
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://www.googletagmanager.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebase.googleapis.com https://firebaseinstallations.googleapis.com https://api.cloudinary.com https://www.google-analytics.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
+          "value": "default-src 'self'; script-src 'self' https://www.googletagmanager.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebase.googleapis.com https://firebaseinstallations.googleapis.com https://api.cloudinary.com https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
         }
       ]
     }
@@ -102,8 +108,76 @@
       "destination": "/api/seo?type=feed"
     },
     {
-      "source": "/((?!api/|assets/|boot\\.js$|\\.well-known/|robots\\.txt$|llms\\.txt$|sitemap\\.xml$|news-sitemap\\.xml$|feed\\.xml$|favicon\\.ico$).*)",
+      "source": "/admin",
       "destination": "/index.html"
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/",
+      "destination": "/api/seo?type=page&kind=home"
+    },
+    {
+      "source": "/berita/:slug",
+      "destination": "/api/seo?type=page&kind=article&slug=:slug"
+    },
+    {
+      "source": "/sosial",
+      "destination": "/api/seo?type=page&kind=social-list"
+    },
+    {
+      "source": "/sosial/:slug",
+      "destination": "/api/seo?type=page&kind=social&slug=:slug"
+    },
+    {
+      "source": "/kategori/:slug",
+      "destination": "/api/seo?type=page&kind=category&slug=:slug"
+    },
+    {
+      "source": "/tag/:slug",
+      "destination": "/api/seo?type=page&kind=tag&slug=:slug"
+    },
+    {
+      "source": "/penulis/:slug",
+      "destination": "/api/seo?type=page&kind=author&slug=:slug"
+    },
+    {
+      "source": "/tentang-kami",
+      "destination": "/api/seo?type=page&kind=static&slug=tentang-kami"
+    },
+    {
+      "source": "/redaksi",
+      "destination": "/api/seo?type=page&kind=static&slug=redaksi"
+    },
+    {
+      "source": "/pedoman-pemberitaan",
+      "destination": "/api/seo?type=page&kind=static&slug=pedoman-pemberitaan"
+    },
+    {
+      "source": "/kebijakan-koreksi",
+      "destination": "/api/seo?type=page&kind=static&slug=kebijakan-koreksi"
+    },
+    {
+      "source": "/kebijakan-privasi",
+      "destination": "/api/seo?type=page&kind=static&slug=kebijakan-privasi"
+    },
+    {
+      "source": "/disclaimer",
+      "destination": "/api/seo?type=page&kind=static&slug=disclaimer"
+    },
+    {
+      "source": "/kontak",
+      "destination": "/api/seo?type=page&kind=contact"
+    },
+    {
+      "source": "/pencarian",
+      "destination": "/api/seo?type=page&kind=search"
+    },
+    {
+      "source": "/((?!api/|assets/|src/assets/|boot\\.js$|index\\.html$|\\.well-known/|robots\\.txt$|llms\\.txt$|sitemap\\.xml$|news-sitemap\\.xml$|feed\\.xml$|favicon\\.ico$).+)",
+      "destination": "/api/seo?type=page&kind=notfound"
     }
   ]
 }
