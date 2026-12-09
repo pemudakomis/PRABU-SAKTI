@@ -9,7 +9,6 @@ import {
 } from './lib/publicDefaults';
 import { useDocumentSeo } from './lib/seo';
 import {
-  fetchPublicArticleViewTotals,
   fetchPublicBootstrap,
 } from './services/publicApi';
 import type {
@@ -57,10 +56,26 @@ const STATIC_PAGE_SLUGS = new Set([
 
 function PublicRouteFallback() {
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-4" aria-busy="true">
-      <div className="h-5 w-48 bg-slate-200 rounded animate-pulse" />
-      <div className="h-10 w-full bg-slate-200 rounded animate-pulse" />
-      <div className="aspect-[16/9] w-full bg-slate-200 rounded animate-pulse" />
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8" aria-busy="true">
+      <div className="h-4 w-56 bg-slate-200 rounded animate-pulse mb-6" />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <div className="lg:col-span-8 space-y-5">
+          <div className="h-4 w-40 bg-slate-200 rounded animate-pulse" />
+          <div className="h-10 w-full bg-slate-200 rounded animate-pulse" />
+          <div className="aspect-[16/9] w-full bg-slate-200 rounded-md animate-pulse" />
+          <div className="space-y-3 pt-2 min-h-[260px]">
+            <div className="h-4 w-full bg-slate-200 rounded animate-pulse" />
+            <div className="h-4 w-5/6 bg-slate-200 rounded animate-pulse" />
+          </div>
+        </div>
+        <aside className="lg:col-span-4 space-y-6">
+          <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5 space-y-4">
+            <div className="h-6 w-36 bg-slate-200 rounded animate-pulse" />
+            <div className="h-12 w-full bg-slate-200 rounded animate-pulse" />
+            <div className="h-12 w-full bg-slate-200 rounded animate-pulse" />
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -129,11 +144,9 @@ function AppShell() {
       setArticles(boot.articles);
       setIsSampleData(boot.isSampleData);
       setActivities(boot.socialActivities);
-      setTimeout(() => {
-        void fetchPublicArticleViewTotals()
-          .then((views) => setViewTotals(views))
-          .catch(() => undefined);
-      }, 250);
+      if (boot.viewTotals) {
+        setViewTotals(new Map(Object.entries(boot.viewTotals)));
+      }
     } catch {
       setPublicError(true);
     } finally {

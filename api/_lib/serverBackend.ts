@@ -1529,7 +1529,7 @@ export async function generatePublicBootstrapData(options?: {
   const toIsoStr = (v: unknown) => (typeof v === 'string' && v.trim() ? v : isoNow);
   const toNullableIsoStr = (v: unknown) => (typeof v === 'string' && v ? v : null);
 
-  const [settingsDocs, catDocs, articleDocs, socialDocs] = await Promise.all([
+  const [settingsDocs, catDocs, articleDocs, socialDocs, viewDocs] = await Promise.all([
     runServerPublicQuery({ from: [{ collectionId: 'siteSettings' }], limit: 5 }).catch(() => []),
     runServerPublicQuery({
       from: [{ collectionId: 'categories' }],
@@ -1582,6 +1582,18 @@ export async function generatePublicBootstrapData(options?: {
       },
       limit: 100,
     }).catch(() => []),
+    runServerPublicQuery({
+      from: [{ collectionId: 'articleViewDaily' }],
+      select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
+      orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
+      limit: 500,
+    }).catch(() =>
+      runServerPublicQuery({
+        from: [{ collectionId: 'articleViewDaily' }],
+        select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
+        limit: 500,
+      }).catch(() => [])
+    ),
   ]);
 
   const settingMatch = settingsDocs.find((d) => d.id === 'global') ?? settingsDocs[0];
@@ -1686,15 +1698,133 @@ export async function generatePublicBootstrapData(options?: {
     .filter((a) => !a.deletedAt)
     .sort((a, b) => b.activityDate.localeCompare(a.activityDate));
 
+  const viewTotals: Record<string, number> = {};
+  for (const { data } of viewDocs) {
+    const articleId = String(data.articleId ?? '');
+    const count = Number(data.count ?? 0);
+    if (articleId && Number.isFinite(count) && count > 0) {
+      viewTotals[articleId] = (viewTotals[articleId] ?? 0) + count;
+    }
+  }
+
   const payload = {
     ok: true,
     siteSettings,
     categories,
     articles,
     socialActivities,
+    viewTotals,
     isSampleData: articles.some((a) => Boolean(a.isSample)),
   };
 
   cachedBootstrap = { expiresAt: now + 15_000, payload };
   return payload;
 }
+
+export function getWibDateKeyServer(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+
+  const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+export async function recordArticleViewServer(
+  body: Record<string, unknown>,
+  clientIp: string,
+  userAgent?: string
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const articleId = typeof body?.articleId === 'string' ? body.articleId.trim() : '';
+  if (!articleId || articleId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(articleId)) {
+    return { status: 400, body: { ok: false, error: 'ID artikel tidak valid.' } };
+  }
+  if (articleId.startsWith('art-contoh-') || (userAgent && /bot|crawl|spider|slurp/i.test(userAgent))) {
+    return { status: 200, body: { ok: true, recorded: false } };
+  }
+  if (!checkRateLimit(`view:${clientIp || 'unknown'}`, 60, 15 * 60 * 1000)) {
+    return { status: 200, body: { ok: true, recorded: false } };
+  }
+
+  const dateKey = getWibDateKeyServer();
+  const docId = `${articleId}__${dateKey}`;
+  const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
+  const docName = `projects/${projectId}/databases/${firestoreDatabaseId}/documents/articleViewDaily/${docId}`;
+  const docUrl = `https://firestore.googleapis.com/v1/${docName}`;
+  const commitUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:commit`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const getRes = await fetch(docUrl, { signal: controller.signal });
+    clearTimeout(timer);
+
+    if (getRes.status === 404) {
+      const commitRes = await fetch(commitUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          writes: [
+            {
+              currentDocument: { exists: false },
+              update: {
+                name: docName,
+                fields: {
+                  articleId: { stringValue: articleId },
+                  dateKey: { stringValue: dateKey },
+                  count: { integerValue: '1' },
+                },
+              },
+              updateTransforms: [
+                { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+              ],
+            },
+          ],
+        }),
+      });
+      if (commitRes.ok) cachedBootstrap = null;
+      return { status: 200, body: { ok: true, recorded: commitRes.ok } };
+    }
+
+    if (getRes.ok) {
+      const existingDoc = (await getRes.json()) as FirestoreDocRecord & { updateTime?: string };
+      const currentCount = Number(existingDoc.fields?.count?.integerValue ?? 0);
+      const nextCount = Number.isFinite(currentCount) ? currentCount + 1 : 1;
+      const commitRes = await fetch(commitUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          writes: [
+            {
+              ...(existingDoc.updateTime
+                ? { currentDocument: { updateTime: existingDoc.updateTime } }
+                : { currentDocument: { exists: true } }),
+              update: {
+                name: docName,
+                fields: {
+                  articleId: { stringValue: articleId },
+                  dateKey: { stringValue: dateKey },
+                  count: { integerValue: String(nextCount) },
+                },
+              },
+              updateTransforms: [
+                { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+              ],
+            },
+          ],
+        }),
+      });
+      if (commitRes.ok) cachedBootstrap = null;
+      return { status: 200, body: { ok: true, recorded: commitRes.ok } };
+    }
+  } catch {
+    // Non-blocking telemetry
+  }
+  return { status: 200, body: { ok: true, recorded: false } };
+}
+

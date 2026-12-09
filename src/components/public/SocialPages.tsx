@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Calendar, FileText, HeartHandshake, MapPin, ShieldCheck } from 'lucide-react';
-import { formatWibDate } from '../../lib/editorialLite';
-import { sanitizeArticleHtml } from '../../lib/editorial';
+import { formatWibDate, sanitizeArticleHtmlClient } from '../../lib/editorialLite';
 import { AppLink } from '../../lib/router';
 import { useDocumentSeo } from '../../lib/seo';
 import { fetchPublicSocialActivityBySlug } from '../../services/publicSecondaryApi';
@@ -327,7 +326,7 @@ export function SocialDetailPage({
 
       <div
         className="editorial-prose"
-        dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(activity.descriptionHtml) }}
+        dangerouslySetInnerHTML={{ __html: sanitizeArticleHtmlClient(activity.descriptionHtml) }}
       />
 
       {activity.reportSummary && (

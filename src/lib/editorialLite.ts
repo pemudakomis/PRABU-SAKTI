@@ -420,4 +420,136 @@ export function validateArticlePayloadForFirestore(input: {
   return null;
 }
 
+const CLIENT_ALLOWED_TAGS = new Set([
+  'h2',
+  'h3',
+  'h4',
+  'p',
+  'br',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'a',
+  'figure',
+  'figcaption',
+  'img',
+  'hr',
+]);
+
+const CLIENT_DROP_TAGS = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'svg',
+  'math',
+  'form',
+  'input',
+  'textarea',
+  'select',
+  'button',
+  'noscript',
+  'template',
+  'link',
+  'meta',
+]);
+
+function sanitizeHrefClient(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^mailto:/i.test(trimmed)) return trimmed;
+  return isSafeHttpUrl(trimmed) ? trimmed : '';
+}
+
+export function sanitizeArticleHtmlClient(dirtyHtml: string): string {
+  if (!dirtyHtml) return '';
+  if (typeof DOMParser === 'undefined') {
+    return dirtyHtml
+      .replace(/<(script|style|iframe|object|embed|svg|form)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/javascript:/gi, '');
+  }
+
+  const doc = new DOMParser().parseFromString(dirtyHtml, 'text/html');
+  const outDoc = doc.implementation.createHTMLDocument('');
+
+  const cloneSafeNode = (node: Node): Node | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return outDoc.createTextNode(node.textContent ?? '');
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return null;
+    }
+
+    const el = node as Element;
+    let tag = el.tagName.toLowerCase();
+    if (tag === 'h1') tag = 'h2';
+    if (CLIENT_DROP_TAGS.has(tag)) return null;
+
+    if (!CLIENT_ALLOWED_TAGS.has(tag)) {
+      const frag = outDoc.createDocumentFragment();
+      el.childNodes.forEach((child) => {
+        const safeChild = cloneSafeNode(child);
+        if (safeChild) frag.appendChild(safeChild);
+      });
+      return frag;
+    }
+
+    if (tag === 'img') {
+      const src = (el.getAttribute('src') || '').trim();
+      if (!src || !isSafeEditorImageUrl(src)) return null;
+      const safeImg = outDoc.createElement('img');
+      safeImg.setAttribute('src', src);
+      const alt = el.getAttribute('alt');
+      if (alt !== null) safeImg.setAttribute('alt', alt);
+      const title = el.getAttribute('title');
+      if (title) safeImg.setAttribute('title', title);
+      const w = el.getAttribute('width');
+      if (w && /^\d+$/.test(w)) safeImg.setAttribute('width', w);
+      const h = el.getAttribute('height');
+      if (h && /^\d+$/.test(h)) safeImg.setAttribute('height', h);
+      safeImg.setAttribute('loading', 'lazy');
+      return safeImg;
+    }
+
+    const safeEl = outDoc.createElement(tag);
+    if (tag === 'a') {
+      const href = sanitizeHrefClient(el.getAttribute('href') || '');
+      if (href) {
+        safeEl.setAttribute('href', href);
+        if (/^https?:\/\//i.test(href)) {
+          safeEl.setAttribute('target', '_blank');
+          safeEl.setAttribute('rel', 'noopener noreferrer');
+        }
+      }
+      const title = el.getAttribute('title');
+      if (title) safeEl.setAttribute('title', title);
+    } else if (tag === 'figure' || tag === 'figcaption') {
+      const cls = el.getAttribute('class');
+      if (cls) safeEl.setAttribute('class', cls);
+    }
+
+    el.childNodes.forEach((child) => {
+      const safeChild = cloneSafeNode(child);
+      if (safeChild) safeEl.appendChild(safeChild);
+    });
+    return safeEl;
+  };
+
+  const container = outDoc.createElement('div');
+  doc.body.childNodes.forEach((child) => {
+    const safeChild = cloneSafeNode(child);
+    if (safeChild) container.appendChild(safeChild);
+  });
+  return container.innerHTML;
+}
+
+
 

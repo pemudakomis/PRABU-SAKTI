@@ -1,27 +1,67 @@
-import { useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
 import { useRouter } from '../../lib/router';
-import { AdminArticleEditor, AdminArticleList } from './AdminArticlesModule';
-import { AdminDashboardOverview } from './AdminDashboardOverview';
-import { AdminLayout } from './AdminLayout';
 import { AdminLoginPage } from './AdminLoginPage';
-import {
-  AdminAccountSecurityPage,
-  AdminAuditLogPage,
-  AdminAuthorsPage,
-  AdminContentPagesEditor,
-  AdminMessagesPage,
-  AdminSeoRedirectsPage,
-  AdminSettingsPage,
-  AdminSocialPage,
-  AdminStaffPage,
-  AdminUsersRbacPage,
-} from './AdminSocialAndSiteModules';
-import {
-  AdminCategoriesPage,
-  AdminMediaLibraryPage,
-  AdminTagsPage,
-} from './AdminTaxonomyAndMedia';
+
+const AdminLayout = React.lazy(() =>
+  import('./AdminLayout').then((m) => ({ default: m.AdminLayout }))
+);
+const AdminDashboardOverview = React.lazy(() =>
+  import('./AdminDashboardOverview').then((m) => ({ default: m.AdminDashboardOverview }))
+);
+const AdminArticleList = React.lazy(() =>
+  import('./AdminArticlesModule').then((m) => ({ default: m.AdminArticleList }))
+);
+const AdminArticleEditor = React.lazy(() =>
+  import('./AdminArticlesModule').then((m) => ({ default: m.AdminArticleEditor }))
+);
+const AdminCategoriesPage = React.lazy(() =>
+  import('./AdminTaxonomyAndMedia').then((m) => ({ default: m.AdminCategoriesPage }))
+);
+const AdminTagsPage = React.lazy(() =>
+  import('./AdminTaxonomyAndMedia').then((m) => ({ default: m.AdminTagsPage }))
+);
+const AdminMediaLibraryPage = React.lazy(() =>
+  import('./AdminTaxonomyAndMedia').then((m) => ({ default: m.AdminMediaLibraryPage }))
+);
+const AdminSocialPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminSocialPage }))
+);
+const AdminAuthorsPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminAuthorsPage }))
+);
+const AdminStaffPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminStaffPage }))
+);
+const AdminContentPagesEditor = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminContentPagesEditor }))
+);
+const AdminUsersRbacPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminUsersRbacPage }))
+);
+const AdminSeoRedirectsPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminSeoRedirectsPage }))
+);
+const AdminSettingsPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminSettingsPage }))
+);
+const AdminMessagesPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminMessagesPage }))
+);
+const AdminAuditLogPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminAuditLogPage }))
+);
+const AdminAccountSecurityPage = React.lazy(() =>
+  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminAccountSecurityPage }))
+);
+
+function AdminModuleFallback() {
+  return (
+    <div className="min-h-[260px] flex items-center justify-center text-sm text-[#475569]">
+      Memuat modul redaksi...
+    </div>
+  );
+}
 
 function AccessDeniedBox() {
   return (
@@ -54,155 +94,88 @@ function AdminRouterInner({
     return <AdminLoginPage />;
   }
 
+  let pageTitle = 'Ringkasan Redaksi';
+  let body: React.ReactNode = <AdminDashboardOverview onDatabaseMutated={onDatabaseMutated} />;
+
   if (pathname === '/admin/tulis') {
-    return (
-      <AdminLayout pageTitle="Tulis Berita Baru">
-        <AdminArticleEditor onDatabaseMutated={onDatabaseMutated} />
-      </AdminLayout>
-    );
-  }
-
-  if (pathname.startsWith('/admin/edit/')) {
+    pageTitle = 'Tulis Berita Baru';
+    body = <AdminArticleEditor onDatabaseMutated={onDatabaseMutated} />;
+  } else if (pathname.startsWith('/admin/edit/')) {
     const articleId = pathname.replace('/admin/edit/', '').split('/')[0];
-    return (
-      <AdminLayout pageTitle="Edit Artikel Berita">
-        <AdminArticleEditor articleId={articleId} onDatabaseMutated={onDatabaseMutated} />
-      </AdminLayout>
+    pageTitle = 'Edit Artikel Berita';
+    body = <AdminArticleEditor articleId={articleId} onDatabaseMutated={onDatabaseMutated} />;
+  } else if (pathname === '/admin/berita') {
+    pageTitle = 'Manajemen Berita';
+    body = <AdminArticleList onDatabaseMutated={onDatabaseMutated} />;
+  } else if (pathname === '/admin/kategori') {
+    pageTitle = 'Kategori Rubrik';
+    body = can('manage_categories_tags') ? (
+      <AdminCategoriesPage onDatabaseMutated={onDatabaseMutated} />
+    ) : (
+      <AccessDeniedBox />
     );
-  }
-
-  if (pathname === '/admin/berita') {
-    return (
-      <AdminLayout pageTitle="Manajemen Berita">
-        <AdminArticleList onDatabaseMutated={onDatabaseMutated} />
-      </AdminLayout>
+  } else if (pathname === '/admin/tag') {
+    pageTitle = 'Tag Topik';
+    body = can('manage_categories_tags') ? (
+      <AdminTagsPage onDatabaseMutated={onDatabaseMutated} />
+    ) : (
+      <AccessDeniedBox />
     );
-  }
-
-  if (pathname === '/admin/kategori') {
-    return (
-      <AdminLayout pageTitle="Kategori Rubrik">
-        {can('manage_categories_tags') ? (
-          <AdminCategoriesPage onDatabaseMutated={onDatabaseMutated} />
-        ) : (
-          <AccessDeniedBox />
-        )}
-      </AdminLayout>
+  } else if (pathname === '/admin/media') {
+    pageTitle = 'Media Library';
+    body = <AdminMediaLibraryPage />;
+  } else if (pathname === '/admin/sosial') {
+    pageTitle = 'PRABU SAKTI PEDULI';
+    body = can('manage_social_programs') ? (
+      <AdminSocialPage onDatabaseMutated={onDatabaseMutated} />
+    ) : (
+      <AccessDeniedBox />
     );
-  }
-
-  if (pathname === '/admin/tag') {
-    return (
-      <AdminLayout pageTitle="Tag Topik">
-        {can('manage_categories_tags') ? (
-          <AdminTagsPage onDatabaseMutated={onDatabaseMutated} />
-        ) : (
-          <AccessDeniedBox />
-        )}
-      </AdminLayout>
+  } else if (pathname === '/admin/penulis') {
+    pageTitle = 'Daftar Penulis';
+    body = can('manage_staff_pages') ? <AdminAuthorsPage /> : <AccessDeniedBox />;
+  } else if (pathname === '/admin/redaksi') {
+    pageTitle = 'Susunan Redaksi';
+    body = can('manage_settings') ? <AdminStaffPage /> : <AccessDeniedBox />;
+  } else if (pathname === '/admin/halaman') {
+    pageTitle = 'Halaman Statis & Kebijakan';
+    body = can('manage_staff_pages') ? <AdminContentPagesEditor /> : <AccessDeniedBox />;
+  } else if (pathname === '/admin/pesan') {
+    pageTitle = 'Pesan & Pengaduan Kontak';
+    body = can('manage_settings') ? <AdminMessagesPage /> : <AccessDeniedBox />;
+  } else if (pathname === '/admin/pengguna') {
+    pageTitle = 'Pengguna & Kontrol Akses (RBAC)';
+    body = can('manage_users') ? <AdminUsersRbacPage /> : <AccessDeniedBox />;
+  } else if (pathname === '/admin/seo') {
+    pageTitle = 'SEO Teknis & Redirect 301';
+    body = can('manage_redirects') ? <AdminSeoRedirectsPage /> : <AccessDeniedBox />;
+  } else if (pathname === '/admin/pengaturan') {
+    pageTitle = 'Pengaturan Portal';
+    body = can('manage_settings') ? (
+      <AdminSettingsPage onDatabaseMutated={onDatabaseMutated} />
+    ) : (
+      <AccessDeniedBox />
     );
-  }
-
-  if (pathname === '/admin/media') {
-    return (
-      <AdminLayout pageTitle="Media Library">
-        <AdminMediaLibraryPage />
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/sosial') {
-    return (
-      <AdminLayout pageTitle="PRABU SAKTI PEDULI">
-        {can('manage_social_programs') ? (
-          <AdminSocialPage onDatabaseMutated={onDatabaseMutated} />
-        ) : (
-          <AccessDeniedBox />
-        )}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/penulis') {
-    return (
-      <AdminLayout pageTitle="Daftar Penulis">
-        {can('manage_staff_pages') ? <AdminAuthorsPage /> : <AccessDeniedBox />}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/redaksi') {
-    return (
-      <AdminLayout pageTitle="Susunan Redaksi">
-        {can('manage_settings') ? <AdminStaffPage /> : <AccessDeniedBox />}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/halaman') {
-    return (
-      <AdminLayout pageTitle="Halaman Statis & Kebijakan">
-        {can('manage_staff_pages') ? <AdminContentPagesEditor /> : <AccessDeniedBox />}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/pesan') {
-    return (
-      <AdminLayout pageTitle="Pesan & Pengaduan Kontak">
-        {can('manage_settings') ? <AdminMessagesPage /> : <AccessDeniedBox />}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/pengguna') {
-    return (
-      <AdminLayout pageTitle="Pengguna & Kontrol Akses (RBAC)">
-        {can('manage_users') ? <AdminUsersRbacPage /> : <AccessDeniedBox />}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/seo') {
-    return (
-      <AdminLayout pageTitle="SEO Teknis & Redirect 301">
-        {can('manage_redirects') ? <AdminSeoRedirectsPage /> : <AccessDeniedBox />}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/pengaturan') {
-    return (
-      <AdminLayout pageTitle="Pengaturan Portal">
-        {can('manage_settings') ? (
-          <AdminSettingsPage onDatabaseMutated={onDatabaseMutated} />
-        ) : (
-          <AccessDeniedBox />
-        )}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/audit') {
-    return (
-      <AdminLayout pageTitle="Audit Log Aktivitas">
-        {can('view_audit_logs') ? <AdminAuditLogPage /> : <AccessDeniedBox />}
-      </AdminLayout>
-    );
-  }
-
-  if (pathname === '/admin/akun') {
-    return (
-      <AdminLayout pageTitle="Akun &amp; Keamanan Password">
-        <AdminAccountSecurityPage />
-      </AdminLayout>
-    );
+  } else if (pathname === '/admin/audit') {
+    pageTitle = 'Audit Log Aktivitas';
+    body = can('view_audit_logs') ? <AdminAuditLogPage /> : <AccessDeniedBox />;
+  } else if (pathname === '/admin/akun') {
+    pageTitle = 'Akun & Keamanan Password';
+    body = <AdminAccountSecurityPage />;
   }
 
   return (
-    <AdminLayout pageTitle="Ringkasan Redaksi">
-      <AdminDashboardOverview onDatabaseMutated={onDatabaseMutated} />
-    </AdminLayout>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center text-sm text-[#475569]">
+          Memuat portal redaksi...
+        </div>
+      }
+    >
+      <AdminLayout pageTitle={pageTitle}>
+        <Suspense fallback={<AdminModuleFallback />}>{body}</Suspense>
+      </AdminLayout>
+    </Suspense>
   );
 }
 

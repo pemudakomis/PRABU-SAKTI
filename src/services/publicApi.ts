@@ -374,6 +374,7 @@ export interface PublicBootstrapPayload {
   categories: Category[];
   articles: Article[];
   socialActivities: SocialActivity[];
+  viewTotals?: Record<string, number>;
   isSampleData: boolean;
 }
 
@@ -416,11 +417,12 @@ export async function fetchPublicBootstrap(options?: {
     }
   }
 
-  const [settings, cats, arts, acts] = await Promise.all([
+  const [settings, cats, arts, acts, viewMap] = await Promise.all([
     fetchPublicSiteSettings(),
     fetchPublicCategories(),
     fetchPublicPublishedArticles(),
     fetchPublicSocialActivities(),
+    fetchPublicArticleViewTotals(),
   ]);
   return {
     ok: true,
@@ -428,6 +430,7 @@ export async function fetchPublicBootstrap(options?: {
     categories: cats.items,
     articles: arts.items,
     socialActivities: acts.items,
+    viewTotals: Object.fromEntries(viewMap),
     isSampleData: arts.isFallback,
   };
 }

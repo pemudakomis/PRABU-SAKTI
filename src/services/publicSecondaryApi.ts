@@ -5,7 +5,12 @@ import {
   INITIAL_STAFF_MEMBERS,
   INITIAL_TAGS,
 } from '../lib/seedData';
-import { normalizeSlug } from '../lib/editorialLite';
+import {
+  getWibDateKey,
+  hasViewedArticleToday,
+  markArticleViewedToday,
+  normalizeSlug,
+} from '../lib/editorialLite';
 import type {
   Article,
   Author,
@@ -230,3 +235,21 @@ export async function fetchPublicContentPage(slug: string): Promise<ContentPage 
     return INITIAL_CONTENT_PAGES.find((p) => p.slug === cleanSlug) ?? null;
   }
 }
+
+export async function recordPublicArticleView(articleId: string): Promise<void> {
+  if (!articleId || articleId.startsWith('art-contoh-')) return;
+  try {
+    const dateKey = getWibDateKey();
+    if (hasViewedArticleToday(articleId, dateKey)) return;
+    markArticleViewedToday(articleId, dateKey);
+    await fetch('/api/view', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ articleId }),
+      keepalive: true,
+    });
+  } catch {
+    // Non-blocking view telemetry
+  }
+}
+

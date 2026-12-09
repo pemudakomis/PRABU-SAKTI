@@ -15,6 +15,7 @@ import {
   getClientIp,
   getRequestOrigin,
   processContactSubmission,
+  recordArticleViewServer,
   renderSocialMetaHtml,
   validateMediaPayload,
   verifyAdminSetupCode,
@@ -58,6 +59,15 @@ app.post('/api/contact', async (req, res) => {
   const result = await processContactSubmission(
     (req.body ?? {}) as Record<string, unknown>,
     getClientIp(req)
+  );
+  return res.status(result.status).json(result.body);
+});
+
+app.post('/api/view', async (req, res) => {
+  const result = await recordArticleViewServer(
+    (req.body ?? {}) as Record<string, unknown>,
+    getClientIp(req),
+    typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined
   );
   return res.status(result.status).json(result.body);
 });
@@ -168,6 +178,13 @@ async function startServer() {
     app.use(
       '/assets',
       express.static(path.join(distDir, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
+    app.use(
+      '/src/assets',
+      express.static(path.join(distDir, 'src', 'assets'), {
         maxAge: '1y',
         immutable: true,
       })

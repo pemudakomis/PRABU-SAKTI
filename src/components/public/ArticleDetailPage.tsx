@@ -3,12 +3,15 @@ import { Check, Copy, Share2 } from 'lucide-react';
 import {
   formatWibDate,
   getContentOriginLabel,
+  sanitizeArticleHtmlClient,
 } from '../../lib/editorialLite';
-import { sanitizeArticleHtml } from '../../lib/editorial';
 import { AppLink, useRouter } from '../../lib/router';
 import { OFFICIAL_LOGO_PATH } from '../../lib/publicDefaults';
 import { getSiteOrigin, toAbsoluteUrl, useDocumentSeo } from '../../lib/seo';
-import { fetchPublicArticleBySlug } from '../../services/publicSecondaryApi';
+import {
+  fetchPublicArticleBySlug,
+  recordPublicArticleView,
+} from '../../services/publicSecondaryApi';
 import { SafeImage } from '../shared/SafeImage';
 import type { Article, SiteSetting } from '../../types/editorial';
 
@@ -26,8 +29,14 @@ export function ArticleDetailPage({
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
 
+  const previewArticle = useMemo(
+    () => allPublished.find((a) => a.slug === slug) ?? null,
+    [allPublished, slug]
+  );
+
   useEffect(() => {
     let active = true;
+    setArticle(null);
     setLoading(true);
     fetchPublicArticleBySlug(slug)
       .then((res) => {
@@ -41,9 +50,9 @@ export function ArticleDetailPage({
         if (res.article) {
           const articleId = res.article.id;
           setTimeout(() => {
-            void import('../../services/firestoreService').then((m) =>
-              m.recordArticleView(articleId)
-            );
+            if (active) {
+              void recordPublicArticleView(articleId);
+            }
           }, 1200);
         }
       })
@@ -58,11 +67,12 @@ export function ArticleDetailPage({
     };
   }, [slug, allPublished, navigate]);
 
+  const activeArticle = article ?? (loading ? previewArticle : null);
   const origin = getSiteOrigin();
-  const pageUrl = `${origin}/berita/${article?.slug || slug}`;
+  const pageUrl = `${origin}/berita/${activeArticle?.slug || slug}`;
 
   const jsonLd = useMemo(() => {
-    if (!article) return undefined;
+    if (!activeArticle) return undefined;
     return [
       {
         '@context': 'https://schema.org',
@@ -72,27 +82,27 @@ export function ArticleDetailPage({
           {
             '@type': 'ListItem',
             position: 2,
-            name: article.categoryName,
-            item: `${origin}/kategori/${article.categorySlug}`,
+            name: activeArticle.categoryName,
+            item: `${origin}/kategori/${activeArticle.categorySlug}`,
           },
-          { '@type': 'ListItem', position: 3, name: article.title, item: pageUrl },
+          { '@type': 'ListItem', position: 3, name: activeArticle.title, item: pageUrl },
         ],
       },
       {
         '@context': 'https://schema.org',
         '@type': 'NewsArticle',
-        headline: article.seoTitle || article.title,
-        description: article.seoDescription || article.excerpt,
+        headline: activeArticle.seoTitle || activeArticle.title,
+        description: activeArticle.seoDescription || activeArticle.excerpt,
         image: [
-          toAbsoluteUrl(article.featuredImageUrl, origin) ||
+          toAbsoluteUrl(activeArticle.featuredImageUrl, origin) ||
             toAbsoluteUrl(OFFICIAL_LOGO_PATH, origin),
         ],
-        datePublished: article.publishedAt || article.createdAt,
-        dateModified: article.updatedAt,
+        datePublished: activeArticle.publishedAt || activeArticle.createdAt,
+        dateModified: activeArticle.updatedAt,
         author: {
           '@type': 'Person',
-          name: article.authorName,
-          url: `${origin}/penulis/${article.authorSlug}`,
+          name: activeArticle.authorName,
+          url: `${origin}/penulis/${activeArticle.authorSlug}`,
         },
         publisher: {
           '@type': 'Organization',
@@ -104,31 +114,54 @@ export function ArticleDetailPage({
         },
       },
     ];
-  }, [article, origin, pageUrl, siteSettings.siteName]);
+  }, [activeArticle, origin, pageUrl, siteSettings.siteName]);
 
   useDocumentSeo({
-    title: article
-      ? `${article.seoTitle || article.title} — ${siteSettings.siteName}`
-      : `Artikel Tidak Ditemukan — ${siteSettings.siteName}`,
-    description: article?.seoDescription || article?.excerpt || siteSettings.description,
-    canonicalPath: `/berita/${article?.slug || slug}`,
-    ogImage: article?.ogImageUrl || article?.featuredImageUrl,
+    title: activeArticle
+      ? `${activeArticle.seoTitle || activeArticle.title} — ${siteSettings.siteName}`
+      : loading
+        ? `Memuat Berita — ${siteSettings.siteName}`
+        : `Artikel Tidak Ditemukan — ${siteSettings.siteName}`,
+    description:
+      activeArticle?.seoDescription || activeArticle?.excerpt || siteSettings.description,
+    canonicalPath: `/berita/${activeArticle?.slug || slug}`,
+    ogImage: activeArticle?.ogImageUrl || activeArticle?.featuredImageUrl,
     ogType: 'article',
-    noindex: !article,
+    noindex: !loading && !activeArticle,
     jsonLd,
   });
 
-  if (loading) {
+  if (loading && !activeArticle) {
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-4">
-        <div className="h-5 w-48 bg-slate-200 rounded animate-pulse" />
-        <div className="h-10 w-full bg-slate-200 rounded animate-pulse" />
-        <div className="aspect-[16/9] w-full bg-slate-200 rounded animate-pulse" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8" aria-busy="true">
+        <div className="h-4 w-56 bg-slate-200 rounded animate-pulse mb-6" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+          <div className="lg:col-span-8 space-y-5">
+            <div className="h-4 w-40 bg-slate-200 rounded animate-pulse" />
+            <div className="h-10 w-full bg-slate-200 rounded animate-pulse" />
+            <div className="h-6 w-5/6 bg-slate-200 rounded animate-pulse" />
+            <div className="h-12 w-full bg-slate-100 rounded animate-pulse" />
+            <div className="aspect-[16/9] w-full bg-slate-200 rounded-md animate-pulse" />
+            <div className="space-y-3 pt-2 min-h-[260px]">
+              <div className="h-4 w-full bg-slate-200 rounded animate-pulse" />
+              <div className="h-4 w-11/12 bg-slate-200 rounded animate-pulse" />
+              <div className="h-4 w-4/5 bg-slate-200 rounded animate-pulse" />
+            </div>
+          </div>
+          <aside className="lg:col-span-4 space-y-6">
+            <div className="bg-[#F4F5F7] border border-slate-200 rounded-md p-5 space-y-4">
+              <div className="h-6 w-36 bg-slate-200 rounded animate-pulse" />
+              <div className="h-12 w-full bg-slate-200 rounded animate-pulse" />
+              <div className="h-12 w-full bg-slate-200 rounded animate-pulse" />
+              <div className="h-12 w-full bg-slate-200 rounded animate-pulse" />
+            </div>
+          </aside>
+        </div>
       </div>
     );
   }
 
-  if (!article) {
+  if (!activeArticle) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-20 text-center">
         <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#B52335] font-semibold mb-2">
@@ -150,11 +183,15 @@ export function ArticleDetailPage({
     );
   }
 
-  const safeBody = sanitizeArticleHtml(article.contentHtml);
+  const displayArticle = activeArticle;
+  const isBodyHydrating = loading && !displayArticle.contentHtml;
+  const safeBody = displayArticle.contentHtml
+    ? sanitizeArticleHtmlClient(displayArticle.contentHtml)
+    : '';
   const related = allPublished
-    .filter((a) => a.id !== article.id && a.categorySlug === article.categorySlug)
+    .filter((a) => a.id !== displayArticle.id && a.categorySlug === displayArticle.categorySlug)
     .slice(0, 3);
-  const latest = allPublished.filter((a) => a.id !== article.id).slice(0, 4);
+  const latest = allPublished.filter((a) => a.id !== displayArticle.id).slice(0, 4);
 
   const handleCopyLink = async () => {
     try {
@@ -170,8 +207,8 @@ export function ArticleDetailPage({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: article.title,
-          text: article.excerpt,
+          title: displayArticle.title,
+          text: displayArticle.excerpt,
           url: pageUrl,
         });
       } catch {
@@ -190,11 +227,11 @@ export function ArticleDetailPage({
           Beranda
         </AppLink>
         <span aria-hidden="true">/</span>
-        <AppLink href={`/kategori/${article.categorySlug}`} className="hover:text-[#081B3A] font-medium">
-          {article.categoryName}
+        <AppLink href={`/kategori/${displayArticle.categorySlug}`} className="hover:text-[#081B3A] font-medium">
+          {displayArticle.categoryName}
         </AppLink>
         <span aria-hidden="true">/</span>
-        <span className="text-[#172033] truncate max-w-xs sm:max-w-md">{article.title}</span>
+        <span className="text-[#172033] truncate max-w-xs sm:max-w-md">{displayArticle.title}</span>
       </nav>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -202,24 +239,24 @@ export function ArticleDetailPage({
           <header className="mb-6">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3">
               <AppLink
-                href={`/kategori/${article.categorySlug}`}
+                href={`/kategori/${displayArticle.categorySlug}`}
                 className="font-semibold uppercase tracking-wider text-[#B52335] hover:underline"
               >
-                {article.categoryName}
+                {displayArticle.categoryName}
               </AppLink>
               <span aria-hidden="true">·</span>
               <span className="font-medium text-[#081B3A]">
-                {getContentOriginLabel(article.contentOrigin)}
+                {getContentOriginLabel(displayArticle.contentOrigin)}
               </span>
             </div>
 
             <h1 className="font-editorial text-3xl sm:text-4xl font-bold leading-tight text-[#081B3A] text-balance mb-3">
-              {article.title}
+              {displayArticle.title}
             </h1>
 
-            {article.subtitle && (
+            {displayArticle.subtitle && (
               <p className="text-lg text-[#475569] leading-relaxed mb-4">
-                {article.subtitle}
+                {displayArticle.subtitle}
               </p>
             )}
 
@@ -227,17 +264,17 @@ export function ArticleDetailPage({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>Oleh</span>
                 <AppLink
-                  href={`/penulis/${article.authorSlug}`}
+                  href={`/penulis/${displayArticle.authorSlug}`}
                   className="font-semibold text-[#081B3A] hover:underline"
                 >
-                  {article.authorName}
+                  {displayArticle.authorName}
                 </AppLink>
                 <span aria-hidden="true">·</span>
                 <time className="font-mono-tabular">
-                  Terbit: {formatWibDate(article.publishedAt || article.createdAt, { includeTime: true })}
+                  Terbit: {formatWibDate(displayArticle.publishedAt || displayArticle.createdAt, { includeTime: true })}
                 </time>
                 <span aria-hidden="true">·</span>
-                <span>{article.readingTimeMinutes} menit baca</span>
+                <span>{displayArticle.readingTimeMinutes} menit baca</span>
               </div>
 
               {/* Share Buttons */}
@@ -265,7 +302,7 @@ export function ArticleDetailPage({
                   <span>{copied ? 'Tersalin' : 'Salin'}</span>
                 </button>
                 <a
-                  href={`https://wa.me/?text=${encodeURIComponent(`${article.title} ${pageUrl}`)}`}
+                  href={`https://wa.me/?text=${encodeURIComponent(`${displayArticle.title} ${pageUrl}`)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-2.5 py-1.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A]"
@@ -273,7 +310,7 @@ export function ArticleDetailPage({
                   WhatsApp
                 </a>
                 <a
-                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(article.title)}&url=${encodeURIComponent(pageUrl)}`}
+                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(displayArticle.title)}&url=${encodeURIComponent(pageUrl)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-2.5 py-1.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A]"
@@ -284,47 +321,62 @@ export function ArticleDetailPage({
             </div>
           </header>
 
-          {article.featuredImageUrl && (
+          {displayArticle.featuredImageUrl && (
             <figure className="mb-8">
               <SafeImage
-                src={article.featuredImageUrl}
-                alt={article.featuredImageAlt || article.title}
-                fallbackTitle={article.title}
+                src={displayArticle.featuredImageUrl}
+                alt={displayArticle.featuredImageAlt || displayArticle.title}
+                fallbackTitle={displayArticle.title}
                 aspectClass="aspect-[16/9]"
                 containerClassName="rounded-md border border-slate-200"
                 priority
               />
-              {article.featuredImageCaption && (
+              {displayArticle.featuredImageCaption && (
                 <figcaption className="text-xs text-[#475569] italic mt-2">
-                  {article.featuredImageCaption}
+                  {displayArticle.featuredImageCaption}
                 </figcaption>
               )}
             </figure>
           )}
 
           {/* Sanitized Article Body */}
-          <div
-            className="editorial-prose"
-            dangerouslySetInnerHTML={{ __html: safeBody }}
-          />
+          {isBodyHydrating ? (
+            <div className="space-y-3 py-2 min-h-[260px]" aria-busy="true">
+              {displayArticle.excerpt && (
+                <p className="text-base text-[#172033] leading-relaxed font-medium mb-4">
+                  {displayArticle.excerpt}
+                </p>
+              )}
+              <div className="h-4 w-full bg-slate-200 rounded animate-pulse" />
+              <div className="h-4 w-11/12 bg-slate-200 rounded animate-pulse" />
+              <div className="h-4 w-5/6 bg-slate-200 rounded animate-pulse" />
+              <div className="h-4 w-full bg-slate-200 rounded animate-pulse" />
+              <div className="h-4 w-3/4 bg-slate-200 rounded animate-pulse" />
+            </div>
+          ) : (
+            <div
+              className="editorial-prose"
+              dangerouslySetInnerHTML={{ __html: safeBody }}
+            />
+          )}
 
-          {article.sourceAttribution && (
+          {displayArticle.sourceAttribution && (
             <div className="mt-8 pt-4 border-t border-slate-200 text-xs text-[#475569]">
               <span className="font-semibold text-[#172033]">Sumber / Keterangan:</span>{' '}
-              {article.sourceAttribution}
+              {displayArticle.sourceAttribution}
             </div>
           )}
 
-          {article.tagSlugs.length > 0 && (
+          {displayArticle.tagSlugs.length > 0 && (
             <div className="mt-6 pt-4 border-t border-slate-200 flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-[#081B3A]">Topik Terkait:</span>
-              {article.tagSlugs.map((tagSlug, idx) => (
+              {displayArticle.tagSlugs.map((tagSlug, idx) => (
                 <AppLink
                   key={tagSlug}
                   href={`/tag/${tagSlug}`}
                   className="text-[#081B3A] hover:text-[#B52335] underline underline-offset-4"
                 >
-                  #{article.tagNames[idx] || tagSlug}
+                  #{displayArticle.tagNames[idx] || tagSlug}
                 </AppLink>
               ))}
             </div>

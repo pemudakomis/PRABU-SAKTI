@@ -26,6 +26,7 @@ import {
   stripManagerPlaceholderHtml,
   validateImageMagicBytes,
 } from './editorial';
+import { sanitizeArticleHtmlClient } from './editorialLite';
 import { imageUrlFieldSchema } from './validation';
 import { toAbsoluteUrl } from './seo';
 import {
@@ -37,7 +38,9 @@ import {
   clearRateBucketForTests,
   executeScheduledPublishing,
   getRateBucketSize,
+  getWibDateKeyServer,
   processContactSubmission,
+  recordArticleViewServer,
   validateMediaPayload,
 } from '../../api/_lib/serverBackend.js';
 import { decodeFirestoreFields, decodeFirestoreValue } from '../services/publicApi';
@@ -569,6 +572,38 @@ test('isManagerPlaceholderText and stripManagerPlaceholderHtml remove internal p
   assert.equal(cleaned.includes('Profil resmi portal berita.'), true);
   assert.equal(cleaned.includes('Alamat Redaksi Resmi'), true);
 });
+
+test('sanitizeArticleHtmlClient strips script/event/javascript payloads without sanitize-html dependency', () => {
+  const dirty =
+    '<p>Aman</p><script>alert(1)</script><p onclick="alert(2)"><a href="javascript:alert(3)">Klik</a></p>';
+  const clean = sanitizeArticleHtmlClient(dirty);
+  assert.equal(clean.includes('<script>'), false);
+  assert.equal(clean.includes('onclick='), false);
+  assert.equal(clean.includes('javascript:'), false);
+  assert.equal(clean.includes('Aman'), true);
+});
+
+test('getWibDateKeyServer formats Jakarta date and recordArticleViewServer validates IDs and skips bots/samples', async () => {
+  clearRateBucketForTests();
+  assert.equal(getWibDateKeyServer(new Date('2026-12-09T18:30:00Z')), '2026-12-10');
+
+  const bad = await recordArticleViewServer({ articleId: 'bad/id!' }, '10.0.0.5');
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.ok, false);
+
+  const sample = await recordArticleViewServer({ articleId: 'art-contoh-logistik' }, '10.0.0.5');
+  assert.equal(sample.status, 200);
+  assert.equal(sample.body.recorded, false);
+
+  const bot = await recordArticleViewServer(
+    { articleId: 'art-valid-123' },
+    '10.0.0.5',
+    'Mozilla/5.0 (compatible; Googlebot/2.1)'
+  );
+  assert.equal(bot.status, 200);
+  assert.equal(bot.body.recorded, false);
+});
+
 
 
 

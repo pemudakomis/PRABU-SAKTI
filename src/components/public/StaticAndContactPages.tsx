@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Send } from 'lucide-react';
 import {
   isManagerPlaceholderText,
-  sanitizeArticleHtml,
+  sanitizeArticleHtmlClient,
   stripManagerPlaceholderHtml,
-} from '../../lib/editorial';
+} from '../../lib/editorialLite';
 import { AppLink } from '../../lib/router';
 import { useDocumentSeo } from '../../lib/seo';
 import { fetchPublicContentPage } from '../../services/publicSecondaryApi';
@@ -98,7 +98,7 @@ export function StaticContentPage({
       <div
         className="editorial-prose"
         dangerouslySetInnerHTML={{
-          __html: stripManagerPlaceholderHtml(sanitizeArticleHtml(page.contentHtml)),
+          __html: stripManagerPlaceholderHtml(sanitizeArticleHtmlClient(page.contentHtml)),
         }}
       />
 
