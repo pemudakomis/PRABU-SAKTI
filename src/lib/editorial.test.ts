@@ -39,6 +39,7 @@ import {
   buildRssFeedXml,
   buildSitemapXml,
   checkRateLimit,
+  checkServerHealth,
   clearRateBucketForTests,
   executeScheduledPublishing,
   extractCloudinaryAssetInfo,
@@ -827,6 +828,32 @@ test('injectSeoIntoHtml replaces baseline head tags, escapes JSON-LD, and inject
   assert.equal(notFoundHtml.includes('content="noindex, nofollow"'), true);
   assert.equal(notFoundHtml.includes('application/ld+json'), false);
 });
+
+test('checkServerHealth supports shallow checks and reports 200 or 503 for deep Firestore probe', async () => {
+  const shallow = await checkServerHealth({ shallow: true });
+  assert.equal(shallow.status, 200);
+  assert.equal(shallow.body.ok, true);
+  assert.equal(shallow.body.mode, 'shallow');
+
+  const deepOk = await checkServerHealth({ probeFn: async () => true });
+  assert.equal(deepOk.status, 200);
+  assert.equal(deepOk.body.ok, true);
+  assert.equal((deepOk.body.checks as Record<string, unknown>).firestore, 'ok');
+
+  const deepDown = await checkServerHealth({ probeFn: async () => false });
+  assert.equal(deepDown.status, 503);
+  assert.equal(deepDown.body.ok, false);
+  assert.equal((deepDown.body.checks as Record<string, unknown>).firestore, 'unavailable');
+
+  const deepThrows = await checkServerHealth({
+    probeFn: async () => {
+      throw new Error('network down');
+    },
+  });
+  assert.equal(deepThrows.status, 503);
+  assert.equal(deepThrows.body.ok, false);
+});
+
 
 
 

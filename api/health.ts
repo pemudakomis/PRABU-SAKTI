@@ -1,25 +1,31 @@
-export default async function handler(
-  req: { method?: string },
-  res: {
-    statusCode?: number;
-    setHeader: (name: string, value: string) => void;
-    end: (body?: string) => void;
+import {
+  checkServerHealth,
+  sendJson,
+  type NodeHttpRequestLike,
+  type NodeHttpResponseLike,
+} from './_lib/serverBackend.js';
+
+function getModeParam(req: NodeHttpRequestLike): string {
+  const qMode = req.query?.mode;
+  if (typeof qMode === 'string') return qMode;
+  if (typeof req.url === 'string' && req.url.includes('?')) {
+    try {
+      return new URL(req.url, 'http://localhost').searchParams.get('mode') ?? '';
+    } catch {
+      return '';
+    }
   }
-) {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  return '';
+}
+
+export default async function handler(req: NodeHttpRequestLike, res: NodeHttpResponseLike) {
+  res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'GET') {
-    res.statusCode = 405;
-    res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
+    sendJson(res, 405, { ok: false, error: 'Method not allowed' });
     return;
   }
-  res.statusCode = 200;
-  res.end(
-    JSON.stringify({
-      ok: true,
-      service: 'prabu-sakti',
-      timestamp: new Date().toISOString(),
-    })
-  );
+
+  const shallow = getModeParam(req).trim().toLowerCase() === 'shallow';
+  const result = await checkServerHealth({ shallow });
+  sendJson(res, result.status, result.body);
 }

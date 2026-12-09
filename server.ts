@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import {
   applySecurityHeaders,
   buildRobotsTxt,
+  checkServerHealth,
   destroyMediaAssetServer,
   executeScheduledPublishing,
   generateNewsSitemapXml,
@@ -37,8 +38,12 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'prabu-sakti', timestamp: new Date().toISOString() });
+app.get('/api/health', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const shallow =
+    typeof req.query.mode === 'string' && req.query.mode.trim().toLowerCase() === 'shallow';
+  const result = await checkServerHealth({ shallow });
+  return res.status(result.status).json(result.body);
 });
 
 app.get('/api/auth/setup-status', async (_req, res) => {

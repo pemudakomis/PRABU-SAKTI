@@ -1,59 +1,61 @@
 # Panduan Deployment, Operasional Redaksi, dan Backup — PRABU SAKTI
 
 ## 1. Variabel Lingkungan (Environment Variables)
-Tambahkan variabel berikut di Vercel Project Settings → Environment Variables atau file `.env` lokal (jangan pernah menaruh secret di repository Git):
+Tambahkan variabel berikut di Vercel Project Settings → Environment Variables atau file `.env` lokal (jangan pernah menyimpan secret di repositori Git):
 - `APP_URL` — URL kanonis situs produksi (mis. `https://prabusakti.vercel.app`).
 - `VITE_SITE_URL` — URL publik untuk canonical link, JSON-LD, dan OpenGraph.
 - `CRON_SECRET` — Token acak minimal 32 karakter untuk otorisasi endpoint `/api/cron/publish-scheduled` melalui header `Authorization: Bearer <CRON_SECRET>`.
-- `FIREBASE_SERVICE_ACCOUNT_JSON` (opsional, server-only) — JSON service account Firebase satu baris agar endpoint `/api/cron/publish-scheduled` dapat menerbitkan artikel berstatus `SCHEDULED` yang sudah jatuh tempo secara otomatis via REST API. Jika belum diatur, editor/admin tetap dapat menerbitkan artikel terjadwal jatuh tempo langsung melalui tombol di Dashboard CMS.
-- `CONTACT_EMAIL_TO` & `RESEND_API_KEY` (opsional, server-only) — Alamat email tujuan notifikasi redaksi dan API key Resend untuk pengiriman salinan email saat ada pesan masuk di `/kontak`.
-- `ADMIN_SETUP_CODE` (opsional, server-only) — Kode rahasia tambahan untuk mengunci pendaftaran Super Admin pertama apabila sistem baru dipasang.
-- `VITE_GA_ID` & `VITE_GOOGLE_SITE_VERIFICATION` (opsional) — ID Google Analytics 4 dan kode verifikasi Google Search Console.
-- `VITE_CLOUDINARY_CLOUD_NAME` & `VITE_CLOUDINARY_UPLOAD_PRESET` (opsional) — Untuk unggahan gambar langsung ke Cloudinary (unsigned preset) tanpa batas ukuran dokumen Firestore.
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (server-only) — JSON service account Firebase satu baris agar endpoint `/api/cron/publish-scheduled`, `/api/contact`, `/api/view`, dan status bootstrap dapat mengakses Firestore dengan izin server resmi.
+- `ADMIN_SETUP_CODE` (wajib di produksi sebelum aktivasi Super Admin pertama) — Kode rahasia server untuk mengunci pendaftaran Super Admin perdana di `/admin/login`.
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (disarankan, server-only) — Konfigurasi *signed upload* & penghapusan aset media (gambar dan PDF laporan) melalui `/api/validate-media`.
+- `VITE_CLOUDINARY_CLOUD_NAME` & `VITE_CLOUDINARY_UPLOAD_PRESET` (fallback opsional) — Fallback preset bila kredensial signed upload belum dipasang.
+- `CONTACT_EMAIL_TO` & `RESEND_API_KEY` (opsional, server-only) — Alamat email tujuan notifikasi redaksi dan API key Resend untuk formulir `/kontak`.
+- `VITE_GA_ID` & `VITE_GOOGLE_SITE_VERIFICATION` (atau `GA_ID` & `GOOGLE_SITE_VERIFICATION`) — ID pengukuran Google Analytics 4 (`G-...`) dan token meta verifikasi Google Search Console (diinjeksi CSP-safe tanpa inline script).
 
 ## 2. Konfigurasi Firebase & Deployment Vercel
 1. **Aktifkan Email/Password di Firebase Console**:
    - Buka `https://console.firebase.google.com/project/ai-studio-applet-webapp-db9c0/authentication/providers`
    - Pilih **Email/Password**, aktifkan (**Enable**), lalu simpan (**Save**).
 2. **Daftarkan Domain Vercel di Firebase**:
-   - Buka **Authentication → Settings → Authorized domains** di Firebase Console.
-   - Tambahkan domain deployment Anda (mis. `prabusakti.vercel.app`).
-3. **Vercel Serverless Functions (`/api/*`)**:
-   - Seluruh endpoint backend (`/api/contact`, `/api/validate-media`, `/api/health`, `/api/cron/publish-scheduled`, `/api/auth/*`, serta rewrite `/robots.txt`, `/sitemap.xml`, `/news-sitemap.xml`, `/feed.xml`) otomatis berjalan sebagai Vercel Serverless Functions tanpa memerlukan server Express terpisah.
-   - Untuk menjadwalkan publikasi otomatis pada Vercel Hobby (atau via cron eksternal seperti GitHub Actions / cron-job.org), jadwalkan request `POST` atau `GET` ke `https://<domain-anda>/api/cron/publish-scheduled` dengan header `Authorization: Bearer <CRON_SECRET>`.
-4. **Build & Verifikasi Lokal**:
+   - Buka **Authentication → Settings → Authorized domains** dan tambahkan domain produksi (mis. `prabusakti.vercel.app`).
+3. **Monitoring Kesehatan & Uptime**:
+   - Endpoint `/api/health` kini menjalankan *deep check* ke Firestore (`Cache-Control: no-store`), mengembalikan HTTP `200` (`checks.firestore: "ok"`) saat sehat atau HTTP `503` saat database tidak dapat dijangkau.
+   - Daftarkan URL `https://<domain-anda>/api/health` dan `https://<domain-anda>/` ke pemantau eksternal (seperti UptimeRobot / Better Stack, interval 1–5 menit) dengan notifikasi email/WhatsApp pengelola.
+4. **Build, Audit Kualitas & CI/CD**:
+   - GitHub Actions (`.github/workflows/ci.yml`) otomatis menjalankan `npm run verify` (`lint && test && build`) pada setiap `push` dan *Pull Request* ke `main`.
 ```bash
 npm install
-npm test          # Menjalankan unit test helper editorial, RBAC, SEO, dan penjadwalan
-npm run lint      # Verifikasi TypeScript
-npm run build     # Mengemas bundle frontend produksi ke folder dist/
+npm run verify    # Menjalankan TypeScript lint, 30+ unit test, dan production build
 NODE_ENV=production npm start
 ```
 
 ## 3. Panduan Operasional Redaksi & Manajemen Akun
 1. **Login / Aktivasi Super Admin**:
-   - Buka `/admin/login`. Jika belum ada Super Admin terdaftar, formulir aktivasi satu kali akan tampil otomatis. Jika sudah ada, masuk menggunakan **Username/Email** dan **Password** Anda.
-2. **Menambah Pengguna & Tingkatan Peran**:
-   - Masuk sebagai `SUPER_ADMIN` atau `ADMINISTRATOR`, buka menu **Pengguna & RBAC** (`/admin/pengguna`), lalu buat akun staf dengan tingkatan:
-     - `AUTHOR`: Menulis draft & mengajukan review berita milik sendiri.
-     - `EDITOR`: Menerbitkan/mengedit berita, mengelola kategori, tag, penulis, halaman, & PRABU SAKTI PEDULI.
-     - `PEMIMPIN_REDAKSI`: Seluruh kewenangan editorial Editor ditambah akses **Audit Log** untuk pengawasan redaksi.
-     - `ADMINISTRATOR`: Pengaturan portal, susunan redaksi, pesan kontak, serta manajemen akun `PEMIMPIN_REDAKSI`, `EDITOR`, dan `AUTHOR`.
-     - `SUPER_ADMIN`: Kontrol penuh sistem termasuk seluruh tingkatan peran.
-3. **Mengubah Password Sendiri**: Setiap pengelola dapat mengganti password akunnya melalui menu **Akun & Password** (`/admin/akun`).
-4. **Inisialisasi Awal Struktur Portal**: Masuk ke **Dashboard** lalu klik **Muat Struktur Produksi** untuk mengisi kategori, tag, program sosial, dan halaman kebijakan standar ke Firestore tanpa konten contoh, atau pilih **Muat + Konten [CONTOH]** khusus untuk uji coba pratinjau.
-5. **Artikel Terjadwal (`SCHEDULED`)**: Artikel yang dijadwalkan untuk waktu mendatang dapat diterbitkan otomatis oleh endpoint cron (`/api/cron/publish-scheduled` dengan `FIREBASE_SERVICE_ACCOUNT_JSON`) atau dipublikasikan sekaligus dari panel **Dashboard CMS** ketika sudah melewati waktu tayang.
-6. **Publikasi PRABU SAKTI PEDULI**: Publikasi kegiatan sosial hanya dapat diset ke `PUBLISHED` apabila kotak **Persetujuan publikasi terdokumentasi telah dikonfirmasi** dicentang.
+   - Buka `/admin/login`. Jika belum ada Super Admin, formulir aktivasi satu kali akan meminta `ADMIN_SETUP_CODE`. Setelah aktif, masuk menggunakan **Username/Email** dan **Password**.
+2. **Tingkatan Peran RBAC**:
+   - `AUTHOR`: Menulis draft & mengajukan review berita milik sendiri.
+   - `EDITOR`: Menerbitkan/mengedit berita, kategori, tag, penulis, halaman statis, dan PRABU SAKTI PEDULI.
+   - `PEMIMPIN_REDAKSI`: Seluruh kewenangan Editor ditambah akses baca **Audit Log**.
+   - `ADMINISTRATOR`: Pengaturan situs, susunan redaksi, pesan kontak, serta kelola akun staf di bawah Super Admin.
+   - `SUPER_ADMIN`: Kontrol penuh termasuk manajemen Administrator.
+   - *Rekomendasi ketahanan*: Selalu siapkan minimal **2 akun Super Admin/Administrator aktif** agar tidak terkunci jika salah satu pengelola kehilangan akses.
+3. **Artikel Terjadwal (`SCHEDULED`)**: Diterbitkan otomatis oleh cron harian `/api/cron/publish-scheduled` atau kapan saja lewat tombol **Terbitkan Jatuh Tempo** di Dashboard CMS.
 
 ## 4. Prosedur Backup & Pemulihan Firestore
-- Jadwalkan ekspor otomatis harian Cloud Firestore ke Cloud Storage bucket terenkripsi (`gcloud firestore export gs://<BACKUP_BUCKET>/$(date +%F)`).
-- Simpan aturan keamanan di `firestore.rules` dan arsitektur di `firebase-blueprint.json` dalam kontrol versi Git.
-- Untuk memulihkan kondisi tertentu, jalankan `gcloud firestore import gs://<BACKUP_BUCKET>/<TIMESTAMP>` pada project `ai-studio-applet-webapp-db9c0` (database `ai-studio-b51a873a-56e9-476c-a859-1a23f17fcccf`).
+1. **Backup Native Terkelola Google Cloud (Utama — Penuh Seluruh Koleksi & Aturan IAM)**:
+   - Aktifkan ekspor harian Cloud Firestore ke Cloud Storage bucket dengan *Object Versioning* aktif:
+     ```bash
+     gcloud firestore export gs://<BACKUP_BUCKET>/$(date +%F) \
+       --project=ai-studio-applet-webapp-db9c0 \
+       --database=ai-studio-b51a873a-56e9-476c-a859-1a23f17fcccf
+     ```
+   - Jadwalkan perintah tersebut melalui Cloud Scheduler harian.
+   - Pemulihan: `gcloud firestore import gs://<BACKUP_BUCKET>/<TIMESTAMP> --project=ai-studio-applet-webapp-db9c0 --database=ai-studio-b51a873a-56e9-476c-a859-1a23f17fcccf`.
+2. **Backup Snapshot JSON Harian via GitHub Actions & Skrip Lokal**:
+   - Tersedia perintah lokal `npm run backup:export` (`scripts/firestore-backup.mjs`) dan workflow harian `.github/workflows/firestore-backup.yml` yang langsung memverifikasi integritas arsip `.json.gz`.
+   - Pada repositori publik, **wajib** isi secret GitHub `FIREBASE_SERVICE_ACCOUNT_JSON` dan `BACKUP_ENCRYPTION_KEY` (min. 16 karakter) agar seluruh koleksi privat (`contactMessages`, `users`, `roles`, `auditLogs`, `media`, draft) dienkripsi **AES-256-GCM** (`.json.gz.enc`) sebelum disimpan ke artifact. Tanpa `BACKUP_ENCRYPTION_KEY`, workflow hanya mengekspor koleksi publik editorial.
 
 ## 5. Pengajuan Sitemap ke Google Search Console
-Setelah domain aktif:
-1. Verifikasi kepemilikan domain di Google Search Console.
-2. Daftarkan kedua peta situs berikut pada menu **Sitemaps**:
-   - `https://<domain-anda>/sitemap.xml`
-   - `https://<domain-anda>/news-sitemap.xml`
-3. Verifikasi `https://<domain-anda>/robots.txt` dan `https://<domain-anda>/feed.xml` mengembalikan status HTTP `200`.
+1. Isi `VITE_GOOGLE_SITE_VERIFICATION` pada environment Vercel agar tag `<meta name="google-site-verification">` terinjeksi otomatis di HTML awal.
+2. Daftarkan `https://<domain-anda>/sitemap.xml` dan `https://<domain-anda>/news-sitemap.xml` di Google Search Console.
+3. Pastikan `/robots.txt` dan `/feed.xml` mengembalikan HTTP `200`, serta URL non-eksisten mengembalikan HTTP `404`.

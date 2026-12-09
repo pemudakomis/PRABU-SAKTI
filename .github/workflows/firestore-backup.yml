@@ -1,0 +1,38 @@
+name: Scheduled Firestore Backup
+
+on:
+  schedule:
+    # Runs daily at 19:00 UTC (02:00 WIB)
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Note: On public repositories, GitHub Actions artifacts are readable by GitHub users.
+      # When BACKUP_ENCRYPTION_KEY (>= 16 chars) and FIREBASE_SERVICE_ACCOUNT_JSON are configured,
+      # the script exports all collections and encrypts them with AES-256-GCM (.json.gz.enc).
+      # Without BACKUP_ENCRYPTION_KEY, only public editorial collections are exported.
+      - name: Run Firestore snapshot export & integrity check
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: node scripts/firestore-backup.mjs
+
+      - name: Upload verified backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prabu-sakti-firestore-backup-${{ github.run_number }}
+          path: backups/firestore-backup-*.json.gz*
+          retention-days: 30
+          if-no-files-found: error

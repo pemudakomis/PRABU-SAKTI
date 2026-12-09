@@ -1,15 +1,16 @@
 # Catatan Keputusan Teknis (DECISIONS)
 
 ## 1. Adaptasi Database & Autentikasi ke Firebase Firestore + Firebase Auth
-- **Keputusan**: Menggunakan Firebase Firestore (Enterprise Edition) dan Firebase Authentication (Google Sign-In) yang tersedia di lingkungan AI Studio, dengan Express (`server.ts`) untuk endpoint SEO (`/sitemap.xml`, `/news-sitemap.xml`, `/feed.xml`, `/robots.txt`), validasi magic bytes media, dan header keamanan.
-- **Alasan**: Pemeriksaan kelayakan Cloud SQL mengembalikan `NO_VALID_PROJECT` pada proyek host saat ini, sehingga protokol platform mengarahkan ke Firebase Firestore + Firebase Auth agar seluruh data tetap persisten secara nyata di cloud dengan kontrol akses RBAC terverifikasi di `firestore.rules`.
-- **Alternatif yang ditolak**: Database lokal dalam memori atau SQLite browser yang tidak persisten antarperangkat.
+- **Keputusan**: Menggunakan Firebase Firestore (Enterprise Edition) dan Firebase Authentication metode **Email/Password** (dengan dukungan username redaksi maupun email aktif), disertai aktivasi Super Admin pertama satu kali via `system/bootstrap` dan `ADMIN_SETUP_CODE`, serta validasi RBAC berlapis di `firestore.rules`.
+- **Alasan**: Memberikan persistensi cloud real-time dengan kontrol akses berbasis peran (`SUPER_ADMIN`, `ADMINISTRATOR`, `PEMIMPIN_REDAKSI`, `EDITOR`, `AUTHOR`) tanpa membebankan kredensial DB ke klien, sekaligus memungkinkan pembuatan akun staf langsung dari panel `/admin/pengguna`.
+- **Alternatif yang ditolak**: Database lokal dalam memori, SQLite peramban, atau ketergantungan penuh pada Google OAuth untuk staf lapangan.
 
-## 2. Pengelolaan Logo Lencana & Keterbacaan Header
-- **Keputusan**: Logo resmi (`image_1ff14393.png`) digunakan apa adanya tanpa modifikasi atau pemotongan elemen elang/banner. Karena aset asli berlatar hitam, logo ditempatkan di dalam wadah navy gelap (`#081B3A`) berbentuk bulat agar menyatu rapi tanpa tepi bergerigi. Pada header sticky (tinggi ringkas), lencana ditampilkan berukuran 40x40px berdampingan dengan wordmark HTML `"PRABU SAKTI"` agar terbaca jelas di semua ukuran layar. Lencana berukuran besar ditampilkan penuh pada halaman `/admin/login`, footer, dan `/tentang-kami`.
+## 2. Rendering SEO Sisi Server & Endpoint Bootstrap Publik
+- **Keputusan**: Menggunakan `/api/seo` (serta middleware setara di `server.ts`) untuk melayani `/sitemap.xml`, `/news-sitemap.xml`, `/feed.xml`, `/robots.txt`, kartu bot media sosial (`type=meta`), payload awal beranda (`type=bootstrap` ter-cache Edge `s-maxage=20` tanpa `contentHtml`), dan injeksi `<head>` / JSON-LD (`type=page`) disertai status HTTP `301` (dari `redirects`) dan `404` nyata.
+- **Alasan**: Menghilangkan *Soft 404*, menghindari Googlebot menerima `<head>` kosong sebelum JS jalan, serta menekan pembacaan kuota Firestore saat trafik publik meningkat.
 
-## 3. Tipografi & Sistem Warna
-- **Keputusan**: Menggunakan `Playfair Display` (headline editorial), `Plus Jakarta Sans` (navigasi, UI, dan teks isi artikel 17–18px dengan line-height 1.7 dan lebar 68ch), serta `JetBrains Mono` (`tabular-nums` untuk angka statistik, tanggal WIB, dan tabel admin). Warna aksen emas (`#C8A45D`) digunakan sebagai garis tipis, ikon, dan teks di atas latar navy (`#081B3A`) guna menjaga kontras WCAG 2.2 AA di atas latar putih.
+## 3. Keamanan Upload Media & Sanitasi HTML
+- **Keputusan**: Validasi *magic bytes* dan tanda tangan unggahan **Cloudinary signed upload** (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) dijalankan di server via `/api/validate-media` dengan verifikasi token Firebase Auth staf. Konten HTML artikel dari Tiptap disanitasi di editor (`sanitizeArticleHtml`) dan diperiksa ulang di klien publik (`sanitizeArticleHtmlClient` ringan tanpa membundel `sanitize-html` ke halaman publik).
 
-## 4. Penyimpanan Konten Editor Tiptap
-- **Keputusan**: Menyimpan `contentHtml` yang sudah disanitasi ketat (`sanitize-html` allowlist H2–H4, daftar, kutipan, tautan aman `rel="noopener noreferrer"`, `figure/figcaption`) bersama `contentJson` Tiptap agar rendering halaman publik cepat tanpa memuat bundle editor Tiptap di rute publik.
+## 4. Tipografi & Sistem Warna
+- **Keputusan**: Menggunakan `Playfair Display` (headline editorial), `Plus Jakarta Sans` (navigasi & teks isi 17–18px `68ch`), dan `JetBrains Mono` (`tabular-nums` untuk statistik/tanggal WIB) dengan skema Navy (`#081B3A`) dan aksen Emas (`#C8A45D`) yang memenuhi kontras WCAG 2.2 AA.

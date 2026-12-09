@@ -3160,4 +3160,61 @@ export async function loadBuiltSpaHtmlTemplate(origin: string): Promise<string> 
 </html>`;
 }
 
+export async function checkServerHealth(options?: {
+  shallow?: boolean;
+  probeFn?: () => Promise<boolean>;
+}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const timestamp = new Date().toISOString();
+  if (options?.shallow) {
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        service: 'prabu-sakti',
+        mode: 'shallow',
+        timestamp,
+      },
+    };
+  }
+
+  const start = Date.now();
+  let firestoreOk = false;
+
+  if (options?.probeFn) {
+    try {
+      firestoreOk = await options.probeFn();
+    } catch {
+      firestoreOk = false;
+    }
+  } else {
+    try {
+      const saToken = await getOptionalServiceAccountAccessToken();
+      const res = await queryFirestorePublicStrict(
+        { from: [{ collectionId: 'siteSettings' }], limit: 1 },
+        3500,
+        saToken
+      );
+      firestoreOk = res.ok;
+    } catch {
+      firestoreOk = false;
+    }
+  }
+
+  const latencyMs = Math.max(0, Date.now() - start);
+  return {
+    status: firestoreOk ? 200 : 503,
+    body: {
+      ok: firestoreOk,
+      service: 'prabu-sakti',
+      mode: 'deep',
+      checks: {
+        firestore: firestoreOk ? 'ok' : 'unavailable',
+      },
+      latencyMs,
+      timestamp,
+    },
+  };
+}
+
+
 
