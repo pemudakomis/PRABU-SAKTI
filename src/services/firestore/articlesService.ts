@@ -18,6 +18,7 @@ import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import {
   detectRedirectLoop,
   estimateReadingTimeMinutes,
+  findSlugConflictId,
   getWibDateKey,
   hasViewedArticleToday,
   isArticleDueForPublish,
@@ -28,6 +29,58 @@ import {
 } from '../../lib/editorial';
 import type { Article, ArticleRevision, StaffRole } from '../../types/editorial';
 import { mapArticle, recordAuditLog, toIso, toNullableIso } from './common';
+
+export async function checkArticleSlugConflict(params: {
+  slug: string;
+  excludeArticleId?: string;
+  role: StaffRole;
+  uid: string;
+}): Promise<string | null> {
+  const cleanSlug = normalizeSlug(params.slug);
+  if (!cleanSlug) return null;
+
+  try {
+    if (params.role === 'AUTHOR') {
+      const [pubSnap, ownSnap] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'articles'),
+            where('slug', '==', cleanSlug),
+            where('status', '==', 'PUBLISHED'),
+            limit(5)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'articles'),
+            where('slug', '==', cleanSlug),
+            where('authorUid', '==', params.uid),
+            limit(5)
+          )
+        ),
+      ]);
+      const docs = [...pubSnap.docs, ...ownSnap.docs].map((d) => ({
+        id: d.id,
+        slug: String(d.data().slug ?? ''),
+        deletedAt: toNullableIso(d.data().deletedAt),
+      }));
+      return findSlugConflictId(docs, cleanSlug, params.excludeArticleId);
+    }
+
+    const snap = await getDocs(
+      query(collection(db, 'articles'), where('slug', '==', cleanSlug), limit(5))
+    );
+    const docs = snap.docs.map((d) => ({
+      id: d.id,
+      slug: String(d.data().slug ?? ''),
+      deletedAt: toNullableIso(d.data().deletedAt),
+    }));
+    return findSlugConflictId(docs, cleanSlug, params.excludeArticleId);
+  } catch {
+    // Do not block saving on transient network check failures if rules reject; saveArticle will enforce valid writes
+    return null;
+  }
+}
 
 export async function fetchPublishedArticles(): Promise<{
   items: Article[];
@@ -268,6 +321,18 @@ export async function saveArticle(params: {
   });
   if (preflightError) {
     throw new Error(preflightError);
+  }
+
+  const slugConflictId = await checkArticleSlugConflict({
+    slug: cleanSlug,
+    excludeArticleId: params.articleId,
+    role: params.actor.role,
+    uid: params.actor.uid,
+  });
+  if (slugConflictId) {
+    throw new Error(
+      `Slug "/${cleanSlug}" sudah digunakan oleh artikel lain. Silakan ubah Slug URL agar unik.`
+    );
   }
 
   const safeBreakingUntil =

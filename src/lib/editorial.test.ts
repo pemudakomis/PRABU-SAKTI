@@ -4,12 +4,15 @@ import {
   buildResponsiveImageProps,
   buildTickerTrackItems,
   canPerformAction,
+  canToggleArticleTag,
   computeScaledImageDimensions,
   detectRedirectLoop,
   estimateDataUrlBytes,
   estimateReadingTimeMinutes,
   extractUsernameDisplay,
+  findSlugConflictId,
   formatWibDate,
+  getSeoLengthTone,
   hasViewedArticleToday,
   isArticleDueForPublish,
   isBreakingActive,
@@ -18,6 +21,7 @@ import {
   isSafeEditorImageUrl,
   isSafeHttpUrl,
   markArticleViewedToday,
+  MAX_ARTICLE_TAGS,
   normalizeSlug,
   optimizeCloudinaryUrl,
   resolveLoginEmail,
@@ -25,9 +29,10 @@ import {
   selectTickerArticles,
   stripManagerPlaceholderHtml,
   validateImageMagicBytes,
+  validateScheduledPublishAt,
 } from './editorial';
 import { sanitizeArticleHtmlClient } from './editorialLite';
-import { imageUrlFieldSchema } from './validation';
+import { articleFormSchema, imageUrlFieldSchema } from './validation';
 import {
   isValidGaMeasurementId,
   isValidGscVerificationToken,
@@ -853,6 +858,67 @@ test('checkServerHealth supports shallow checks and reports 200 or 503 for deep 
   assert.equal(deepThrows.status, 503);
   assert.equal(deepThrows.body.ok, false);
 });
+
+test('article editor helpers enforce 15-tag cap, future schedule, SEO tones, and slug conflict matching', () => {
+  const fifteen = Array.from({ length: MAX_ARTICLE_TAGS }, (_, idx) => `tag-${idx + 1}`);
+  const blockedAdd = canToggleArticleTag(fifteen, 'tag-16');
+  assert.equal(blockedAdd.blocked, true);
+  assert.equal(blockedAdd.nextSlugs.length, MAX_ARTICLE_TAGS);
+
+  const removeOne = canToggleArticleTag(fifteen, 'tag-3');
+  assert.equal(removeOne.blocked, false);
+  assert.equal(removeOne.nextSlugs.length, MAX_ARTICLE_TAGS - 1);
+
+  const now = Date.parse('2026-12-12T06:00:00Z');
+  assert.ok(validateScheduledPublishAt('SCHEDULED', '', now));
+  assert.ok(validateScheduledPublishAt('SCHEDULED', '2026-12-12T05:59:00Z', now));
+  assert.equal(validateScheduledPublishAt('SCHEDULED', '2026-12-12T07:00:00Z', now), null);
+  assert.equal(validateScheduledPublishAt('DRAFT', '', now), null);
+
+  assert.equal(getSeoLengthTone(55, 60, 120), 'normal');
+  assert.equal(getSeoLengthTone(75, 60, 120), 'warn');
+  assert.equal(getSeoLengthTone(125, 60, 120), 'error');
+  assert.equal(getSeoLengthTone(161, 160, 320), 'warn');
+
+  const docs = [
+    { id: 'art-1', slug: 'berita-lama', deletedAt: null },
+    { id: 'art-2', slug: 'berita-hapus', deletedAt: '2026-12-01T00:00:00Z' },
+  ];
+  assert.equal(findSlugConflictId(docs, 'berita-lama'), 'art-1');
+  assert.equal(findSlugConflictId(docs, 'berita-lama', 'art-1'), null);
+  assert.equal(findSlugConflictId(docs, 'berita-hapus'), null);
+
+  const baseInput = {
+    title: 'Judul Berita Uji Redaksi',
+    slug: 'judul-berita-uji-redaksi',
+    excerpt: 'Ringkasan berita uji yang cukup panjang untuk validasi.',
+    contentHtml: '<p>Isi berita uji redaksi yang valid dan informatif.</p>',
+    categoryId: 'cat-nasional',
+    authorId: 'auth-1',
+    ogImageUrl: 'https://cdn.example.com/og.jpg',
+    contentOrigin: 'NEWSROOM' as const,
+    status: 'SCHEDULED' as const,
+    isBreaking: false,
+    isFeatured: false,
+    isHeadline: false,
+    scheduledAt: null,
+  };
+  assert.equal(articleFormSchema.safeParse(baseInput).success, false);
+  const futureIso = new Date(Date.now() + 3600_000).toISOString();
+  assert.equal(
+    articleFormSchema.safeParse({ ...baseInput, scheduledAt: futureIso }).success,
+    true
+  );
+  assert.equal(
+    articleFormSchema.safeParse({
+      ...baseInput,
+      scheduledAt: futureIso,
+      ogImageUrl: 'javascript:alert(1)',
+    }).success,
+    false
+  );
+});
+
 
 
 

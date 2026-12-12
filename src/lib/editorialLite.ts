@@ -551,5 +551,78 @@ export function sanitizeArticleHtmlClient(dirtyHtml: string): string {
   return container.innerHTML;
 }
 
+export const MAX_ARTICLE_TAGS = 15;
+
+export function canToggleArticleTag(
+  currentSlugs: string[],
+  targetSlug: string,
+  maxTags: number = MAX_ARTICLE_TAGS
+): { nextSlugs: string[]; blocked: boolean } {
+  if (currentSlugs.includes(targetSlug)) {
+    return {
+      nextSlugs: currentSlugs.filter((s) => s !== targetSlug),
+      blocked: false,
+    };
+  }
+  if (currentSlugs.length >= maxTags) {
+    return {
+      nextSlugs: currentSlugs,
+      blocked: true,
+    };
+  }
+  return {
+    nextSlugs: [...currentSlugs, targetSlug],
+    blocked: false,
+  };
+}
+
+export function validateScheduledPublishAt(
+  status: string,
+  scheduledAt?: string | null,
+  nowMs: number = Date.now()
+): string | null {
+  if (status !== 'SCHEDULED') return null;
+  const raw = typeof scheduledAt === 'string' ? scheduledAt.trim() : '';
+  if (!raw) {
+    return 'Jadwal terbit wajib diisi untuk artikel berstatus Terjadwal (SCHEDULED).';
+  }
+  const parsedMs = Date.parse(raw);
+  if (!Number.isFinite(parsedMs)) {
+    return 'Format jadwal terbit tidak valid.';
+  }
+  if (parsedMs <= nowMs) {
+    return 'Jadwal terbit harus berada di waktu mendatang.';
+  }
+  return null;
+}
+
+export function getSeoLengthTone(
+  length: number,
+  recommendedMax: number,
+  hardMax: number
+): 'normal' | 'warn' | 'error' {
+  if (length > hardMax) return 'error';
+  if (length > recommendedMax) return 'warn';
+  return 'normal';
+}
+
+export function findSlugConflictId(
+  docs: Array<{ id: string; slug?: string | null; deletedAt?: string | Date | null }>,
+  targetSlug: string,
+  excludeArticleId?: string
+): string | null {
+  const cleanTarget = normalizeSlug(targetSlug);
+  if (!cleanTarget) return null;
+  for (const item of docs) {
+    if (!item.id || item.id === excludeArticleId) continue;
+    if (item.deletedAt) continue;
+    if (normalizeSlug(String(item.slug ?? '')) === cleanTarget) {
+      return item.id;
+    }
+  }
+  return null;
+}
+
+
 
 

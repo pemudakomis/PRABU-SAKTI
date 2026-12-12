@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Eye, History, Save } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Eye, History, RotateCcw, Save } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { normalizeSlug, sanitizeArticleHtml } from '../../lib/editorial';
 import { useRouter } from '../../lib/router';
 import { articleFormSchema } from '../../lib/validation';
 import {
+  checkArticleSlugConflict,
   fetchAdminArticles,
   fetchArticleRevisions,
   fetchAuthors,
@@ -18,6 +19,7 @@ import {
   ArticlePreviewModal,
   ArticleRevisionsModal,
 } from './AdminArticleModals';
+import { AdminArticleSidebar } from './AdminArticleSidebar';
 import { TiptapEditor } from './TiptapEditor';
 import type {
   ArticleRevision,
@@ -37,7 +39,7 @@ export function AdminArticleEditor({
   onDatabaseMutated: () => void;
 }) {
   const { user, role, can } = useAuth();
-  const { navigate } = useRouter();
+  const { navigate, setNavigationGuard } = useRouter();
   const canPublish = can('publish_article');
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -49,6 +51,7 @@ export function AdminArticleEditor({
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
+  const [slugConflictMsg, setSlugConflictMsg] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [excerpt, setExcerpt] = useState('');
   const [contentHtml, setContentHtml] = useState('<p></p>');
@@ -64,6 +67,7 @@ export function AdminArticleEditor({
   const [seoDescription, setSeoDescription] = useState('');
   const [focusKeyword, setFocusKeyword] = useState('');
   const [canonicalUrl, setCanonicalUrl] = useState('');
+  const [ogImageUrl, setOgImageUrl] = useState('');
   const [contentOrigin, setContentOrigin] = useState<ContentOrigin>('NEWSROOM');
   const [status, setStatus] = useState<ArticleStatus>('DRAFT');
   const [isBreaking, setIsBreaking] = useState(false);
@@ -73,7 +77,9 @@ export function AdminArticleEditor({
   const [scheduledAt, setScheduledAt] = useState('');
 
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
   const [loadingMeta, setLoadingMeta] = useState(Boolean(articleId));
+  const [metaLoadError, setMetaLoadError] = useState('');
   const [notFound, setNotFound] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -81,99 +87,138 @@ export function AdminArticleEditor({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [revisionsOpen, setRevisionsOpen] = useState(false);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+  const [mediaTarget, setMediaTarget] = useState<'inline' | 'featured' | 'og'>('featured');
   const [inlineInsertHandler, setInlineInsertHandler] = useState<
     ((url: string, alt: string, caption?: string) => void) | null
   >(null);
   const [inlineUrlInput, setInlineUrlInput] = useState('');
   const [inlineAltInput, setInlineAltInput] = useState('');
 
-  useEffect(() => {
-    const loadMeta = async () => {
-      if (!user || !role) return;
-      setNotFound(false);
-      setLoadingMeta(Boolean(articleId));
-      try {
-        const [cats, tgs, auths, media, arts] = await Promise.all([
-          fetchCategories(),
-          fetchTags(),
-          fetchAuthors(),
-          fetchMediaLibrary().catch(() => []),
-          articleId ? fetchAdminArticles(role, user.uid) : Promise.resolve([]),
-        ]);
-        setCategories(cats.items);
-        setTags(tgs);
-        setAuthors(auths);
-        setMediaList(media);
+  const markDirty = useCallback((value: boolean = true) => {
+    dirtyRef.current = value;
+    setDirty(value);
+  }, []);
 
-        if (articleId) {
-          const found = arts.find((a) => a.id === articleId);
-          if (!found) {
-            setNotFound(true);
-            return;
-          }
-          setTitle(found.title);
-          setSlug(found.slug);
-          setSlugEdited(true);
-          setSubtitle(found.subtitle || '');
-          setExcerpt(found.excerpt);
-          setContentHtml(found.contentHtml);
-          setContentJson(found.contentJson || '');
-          setCategoryId(found.categoryId);
-          setSelectedTagSlugs(found.tagSlugs);
-          setAuthorId(found.authorId);
-          setFeaturedImageUrl(found.featuredImageUrl || '');
-          setFeaturedImageAlt(found.featuredImageAlt || '');
-          setFeaturedImageCaption(found.featuredImageCaption || '');
-          setSourceAttribution(found.sourceAttribution || '');
-          setSeoTitle(found.seoTitle || '');
-          setSeoDescription(found.seoDescription || '');
-          setFocusKeyword(found.focusKeyword || '');
-          setCanonicalUrl(found.canonicalUrl || '');
-          setContentOrigin(found.contentOrigin);
-          setStatus(found.status);
-          setIsBreaking(found.isBreaking);
-          const toLocalInput = (iso?: string | null) => {
-            if (!iso) return '';
-            const ms = Date.parse(iso);
-            if (!Number.isFinite(ms)) return '';
-            const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
-            return d.toISOString().slice(0, 16);
-          };
-          setBreakingUntil(toLocalInput(found.breakingUntil));
-          setIsFeatured(found.isFeatured);
-          setIsHeadline(found.isHeadline);
-          setScheduledAt(toLocalInput(found.scheduledAt));
-          const revs = await fetchArticleRevisions(found.id);
-          setRevisions(revs);
-        } else {
-          if (cats.items[0]) setCategoryId(cats.items[0].id);
-          if (auths[0]) setAuthorId(auths[0].id);
+  const loadMeta = useCallback(async () => {
+    if (!user || !role) return;
+    setNotFound(false);
+    setMetaLoadError('');
+    setLoadingMeta(true);
+    try {
+      const [cats, tgs, auths, media, arts] = await Promise.all([
+        fetchCategories(),
+        fetchTags(),
+        fetchAuthors(),
+        fetchMediaLibrary().catch(() => []),
+        articleId ? fetchAdminArticles(role, user.uid) : Promise.resolve([]),
+      ]);
+      setCategories(cats.items);
+      setTags(tgs);
+      setAuthors(auths);
+      setMediaList(media);
+
+      if (articleId) {
+        const found = arts.find((a) => a.id === articleId);
+        if (!found) {
+          setNotFound(true);
+          return;
         }
-      } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat data editor artikel.');
-      } finally {
-        setLoadingMeta(false);
+        setTitle(found.title);
+        setSlug(found.slug);
+        setSlugEdited(true);
+        setSlugConflictMsg('');
+        setSubtitle(found.subtitle || '');
+        setExcerpt(found.excerpt);
+        setContentHtml(found.contentHtml);
+        setContentJson(found.contentJson || '');
+        setCategoryId(found.categoryId);
+        setSelectedTagSlugs(found.tagSlugs);
+        setAuthorId(found.authorId);
+        setFeaturedImageUrl(found.featuredImageUrl || '');
+        setFeaturedImageAlt(found.featuredImageAlt || '');
+        setFeaturedImageCaption(found.featuredImageCaption || '');
+        setSourceAttribution(found.sourceAttribution || '');
+        setSeoTitle(found.seoTitle || '');
+        setSeoDescription(found.seoDescription || '');
+        setFocusKeyword(found.focusKeyword || '');
+        setCanonicalUrl(found.canonicalUrl || '');
+        setOgImageUrl(found.ogImageUrl || '');
+        setContentOrigin(found.contentOrigin);
+        setStatus(found.status);
+        setIsBreaking(found.isBreaking);
+        const toLocalInput = (iso?: string | null) => {
+          if (!iso) return '';
+          const ms = Date.parse(iso);
+          if (!Number.isFinite(ms)) return '';
+          const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+          return d.toISOString().slice(0, 16);
+        };
+        setBreakingUntil(toLocalInput(found.breakingUntil));
+        setIsFeatured(found.isFeatured);
+        setIsHeadline(found.isHeadline);
+        setScheduledAt(toLocalInput(found.scheduledAt));
+        const revs = await fetchArticleRevisions(found.id);
+        setRevisions(revs);
+      } else {
+        if (cats.items[0]) setCategoryId(cats.items[0].id);
+        if (auths[0]) setAuthorId(auths[0].id);
       }
-    };
-    void loadMeta();
-  }, [articleId, user, role]);
+      markDirty(false);
+    } catch (err) {
+      setMetaLoadError(err instanceof Error ? err.message : 'Gagal memuat data editor artikel.');
+    } finally {
+      setLoadingMeta(false);
+    }
+  }, [articleId, markDirty, role, user]);
 
   useEffect(() => {
+    void loadMeta();
+  }, [loadMeta]);
+
+  useEffect(() => {
+    setNavigationGuard(() => dirtyRef.current);
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirty) {
+      if (dirtyRef.current) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty]);
+    return () => {
+      setNavigationGuard(null);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [setNavigationGuard]);
+
+  const verifySlugAvailability = useCallback(
+    async (candidateSlug: string) => {
+      if (!user || !role) return;
+      const clean = normalizeSlug(candidateSlug);
+      if (clean.length < 3) {
+        setSlugConflictMsg('');
+        return;
+      }
+      const conflictId = await checkArticleSlugConflict({
+        slug: clean,
+        excludeArticleId: articleId,
+        role,
+        uid: user.uid,
+      });
+      setSlugConflictMsg(
+        conflictId
+          ? `Slug "/${clean}" sudah dipakai artikel lain. Ubah Slug URL agar unik.`
+          : ''
+      );
+    },
+    [articleId, role, user]
+  );
 
   const handleTitleChange = (val: string) => {
     setTitle(val);
-    setDirty(true);
+    markDirty(true);
     if (!slugEdited) {
       setSlug(normalizeSlug(val));
+      setSlugConflictMsg('');
     }
   };
 
@@ -209,6 +254,7 @@ export function AdminArticleEditor({
       seoDescription,
       focusKeyword,
       canonicalUrl,
+      ogImageUrl,
       contentOrigin,
       status: effectiveStatus,
       isBreaking,
@@ -277,6 +323,7 @@ export function AdminArticleEditor({
           seoDescription: parsed.data.seoDescription,
           focusKeyword: parsed.data.focusKeyword,
           canonicalUrl: parsed.data.canonicalUrl,
+          ogImageUrl: parsed.data.ogImageUrl,
           contentOrigin: parsed.data.contentOrigin,
           status: parsed.data.status,
           isBreaking: parsed.data.isBreaking,
@@ -299,11 +346,12 @@ export function AdminArticleEditor({
         },
       });
       setStatus(effectiveStatus);
-      setDirty(false);
+      setSlugConflictMsg('');
+      markDirty(false);
       setSavedNotice('Artikel berhasil disimpan ke Firestore.');
       onDatabaseMutated();
       if (!articleId) {
-        navigate(`/admin/edit/${savedId}`, { replace: true });
+        navigate(`/admin/edit/${savedId}`, { replace: true, bypassGuard: true });
       } else {
         const revs = await fetchArticleRevisions(savedId);
         setRevisions(revs);
@@ -319,6 +367,25 @@ export function AdminArticleEditor({
     return (
       <div className="bg-white border border-slate-200 rounded-md p-8 text-center text-xs text-[#475569]">
         Memuat data artikel...
+      </div>
+    );
+  }
+
+  if (metaLoadError && (categories.length === 0 || authors.length === 0)) {
+    return (
+      <div className="bg-white border border-red-200 rounded-md p-8 text-center space-y-3 max-w-lg mx-auto">
+        <h2 className="font-editorial text-xl font-bold text-[#081B3A]">
+          Gagal Memuat Data Editor
+        </h2>
+        <p className="text-xs text-[#B52335]">{metaLoadError}</p>
+        <button
+          type="button"
+          onClick={() => void loadMeta()}
+          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#081B3A] text-white text-xs font-semibold rounded hover:bg-[#0f2b57]"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Muat Ulang</span>
+        </button>
       </div>
     );
   }
@@ -343,8 +410,25 @@ export function AdminArticleEditor({
     );
   }
 
+  const activeCategoryName =
+    categories.find((c) => c.id === categoryId)?.name ?? categories[0]?.name;
+  const activeAuthorName =
+    authors.find((a) => a.id === authorId)?.name ?? authors[0]?.name;
+
   return (
     <div className="space-y-6">
+      {metaLoadError && (
+        <div role="alert" className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-center justify-between gap-3">
+          <span>{metaLoadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadMeta()}
+            className="px-2.5 py-1 bg-white border border-amber-300 rounded font-semibold hover:bg-amber-100 shrink-0"
+          >
+            Muat Ulang
+          </button>
+        </div>
+      )}
       {errorMsg && (
         <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-xs text-[#B52335]">
           {errorMsg}
@@ -400,11 +484,13 @@ export function AdminArticleEditor({
             <button
               type="button"
               disabled={saving}
-              onClick={() => void handleSave('PUBLISHED')}
+              onClick={() =>
+                void handleSave(status === 'SCHEDULED' ? 'SCHEDULED' : 'PUBLISHED')
+              }
               className="px-4 py-1.5 bg-[#081B3A] text-white text-xs font-semibold rounded inline-flex items-center gap-1.5 hover:bg-[#0f2b57]"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>Terbitkan</span>
+              <span>{status === 'SCHEDULED' ? 'Jadwalkan Terbit' : 'Terbitkan'}</span>
             </button>
           )}
         </div>
@@ -421,6 +507,11 @@ export function AdminArticleEditor({
               type="text"
               value={title}
               onChange={(e) => handleTitleChange(e.target.value)}
+              onBlur={() => {
+                if (!slugEdited && slug) {
+                  void verifySlugAvailability(slug);
+                }
+              }}
               placeholder="Masukkan judul berita utama..."
               className="w-full px-3.5 py-2.5 border border-slate-300 rounded text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#081B3A]"
             />
@@ -438,10 +529,19 @@ export function AdminArticleEditor({
                 onChange={(e) => {
                   setSlugEdited(true);
                   setSlug(normalizeSlug(e.target.value));
-                  setDirty(true);
+                  setSlugConflictMsg('');
+                  markDirty(true);
                 }}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs font-mono-tabular"
+                onBlur={() => void verifySlugAvailability(slug)}
+                className={`w-full px-3 py-2 border rounded text-xs font-mono-tabular ${
+                  slugConflictMsg ? 'border-[#B52335] bg-red-50/40' : 'border-slate-300'
+                }`}
               />
+              {slugConflictMsg && (
+                <p role="alert" className="text-[11px] text-[#B52335] mt-1">
+                  {slugConflictMsg}
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="art-subtitle" className="block text-xs font-semibold text-[#172033] mb-1">
@@ -453,7 +553,7 @@ export function AdminArticleEditor({
                 value={subtitle}
                 onChange={(e) => {
                   setSubtitle(e.target.value);
-                  setDirty(true);
+                  markDirty(true);
                 }}
                 className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
               />
@@ -470,7 +570,7 @@ export function AdminArticleEditor({
               value={excerpt}
               onChange={(e) => {
                 setExcerpt(e.target.value);
-                setDirty(true);
+                markDirty(true);
               }}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
@@ -485,10 +585,11 @@ export function AdminArticleEditor({
               onChange={(html, jsonStr) => {
                 setContentHtml(html);
                 setContentJson(jsonStr);
-                setDirty(true);
+                markDirty(true);
               }}
               onOpenMediaPicker={(insertFn) => {
                 setInlineInsertHandler(() => insertFn);
+                setMediaTarget('inline');
                 setInlineUrlInput('');
                 setInlineAltInput('');
                 setMediaPickerOpen(true);
@@ -497,361 +598,118 @@ export function AdminArticleEditor({
           </div>
         </div>
 
-        <div className="lg:col-span-4 space-y-5">
-          <div className="bg-white border border-slate-200 rounded-md p-5 space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#081B3A]">
-              Klasifikasi &amp; Alur Terbit
-            </h2>
-
-            <div>
-              <label htmlFor="art-category" className="block text-xs font-semibold mb-1">
-                Kategori
-              </label>
-              <select
-                id="art-category"
-                value={categoryId}
-                onChange={(e) => {
-                  setCategoryId(e.target.value);
-                  setDirty(true);
-                }}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs bg-white"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="art-author" className="block text-xs font-semibold mb-1">
-                Penulis
-              </label>
-              <select
-                id="art-author"
-                value={authorId}
-                onChange={(e) => {
-                  setAuthorId(e.target.value);
-                  setDirty(true);
-                }}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs bg-white"
-              >
-                {authors.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="art-origin" className="block text-xs font-semibold mb-1">
-                Asal Konten (Independensi Redaksi)
-              </label>
-              <select
-                id="art-origin"
-                value={contentOrigin}
-                onChange={(e) => {
-                  setContentOrigin(e.target.value as ContentOrigin);
-                  setDirty(true);
-                }}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs bg-white"
-              >
-                <option value="NEWSROOM">NEWSROOM (Liputan Redaksi)</option>
-                <option value="ORGANIZATION">ORGANIZATION (Rilis Organisasi)</option>
-                <option value="PARTNER">PARTNER (Konten Mitra)</option>
-              </select>
-            </div>
-
-            {canPublish && (
-              <div>
-                <label htmlFor="art-status" className="block text-xs font-semibold mb-1">
-                  Status Publikasi
-                </label>
-                <select
-                  id="art-status"
-                  value={status}
-                  onChange={(e) => {
-                    setStatus(e.target.value as ArticleStatus);
-                    setDirty(true);
-                  }}
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-xs bg-white"
-                >
-                  <option value="DRAFT">DRAFT</option>
-                  <option value="PENDING_REVIEW">PENDING_REVIEW</option>
-                  <option value="SCHEDULED">SCHEDULED</option>
-                  <option value="PUBLISHED">PUBLISHED</option>
-                  <option value="ARCHIVED">ARCHIVED</option>
-                </select>
-              </div>
-            )}
-
-            {status === 'SCHEDULED' && (
-              <div>
-                <label htmlFor="art-sched" className="block text-xs font-semibold mb-1">
-                  Jadwal Terbit (WIB)
-                </label>
-                <input
-                  id="art-sched"
-                  type="datetime-local"
-                  value={scheduledAt}
-                  onChange={(e) => {
-                    setScheduledAt(e.target.value);
-                    setDirty(true);
-                  }}
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-xs font-mono-tabular"
-                />
-              </div>
-            )}
-
-            {canPublish && (
-              <div className="space-y-2 pt-2 border-t border-slate-200 text-xs">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={isHeadline}
-                    onChange={(e) => {
-                      setIsHeadline(e.target.checked);
-                      setDirty(true);
-                    }}
-                  />
-                  <span>Jadikan Berita Utama (Hero)</span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={isFeatured}
-                    onChange={(e) => {
-                      setIsFeatured(e.target.checked);
-                      setDirty(true);
-                    }}
-                  />
-                  <span>Masukkan Berita Pilihan</span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={isBreaking}
-                    onChange={(e) => {
-                      setIsBreaking(e.target.checked);
-                      setDirty(true);
-                    }}
-                  />
-                  <span>Tandai Breaking News</span>
-                </label>
-                {isBreaking && (
-                  <input
-                    type="datetime-local"
-                    aria-label="Kedaluwarsa breaking news"
-                    value={breakingUntil}
-                    onChange={(e) => {
-                      setBreakingUntil(e.target.value);
-                      setDirty(true);
-                    }}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono-tabular"
-                  />
-                )}
-              </div>
-            )}
-
-            <div className="pt-2 border-t border-slate-200">
-              <span className="block text-xs font-semibold mb-1.5">Tag Topik</span>
-              <div className="flex flex-wrap gap-1.5">
-                {tags.map((t) => {
-                  const selected = selectedTagSlugs.includes(t.slug);
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedTagSlugs((prev) =>
-                          selected ? prev.filter((s) => s !== t.slug) : [...prev, t.slug]
-                        );
-                        setDirty(true);
-                      }}
-                      className={`px-2 py-1 text-[11px] rounded border ${
-                        selected
-                          ? 'bg-[#081B3A] text-white border-[#081B3A]'
-                          : 'bg-white text-[#172033] border-slate-300'
-                      }`}
-                    >
-                      {t.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-md p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[#081B3A]">
-                Gambar Utama
-              </h2>
-              {mediaList.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setMediaPickerOpen(true)}
-                  className="text-xs font-semibold text-[#081B3A] underline"
-                >
-                  Pilih dari Media
-                </button>
-              )}
-            </div>
-            <input
-              type="text"
-              value={featuredImageUrl}
-              onChange={(e) => {
-                setFeaturedImageUrl(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="URL gambar (https://... atau pilih dari Media Library)"
-              aria-label="URL gambar utama"
-              className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-            />
-            {featuredImageUrl && (
-              <div className="flex items-center gap-3 p-2 bg-[#F4F5F7] border border-slate-200 rounded">
-                <img
-                  src={featuredImageUrl}
-                  alt={featuredImageAlt || 'Pratinjau gambar utama'}
-                  className="h-12 w-16 object-cover rounded border border-slate-200 shrink-0"
-                />
-                <div className="min-w-0 flex-1 text-[11px] text-[#475569]">
-                  <p className="font-semibold text-[#081B3A] truncate">
-                    {featuredImageUrl.startsWith('data:')
-                      ? 'Gambar dari Media Library terpasang'
-                      : 'Gambar utama terpasang'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeaturedImageUrl('');
-                      setDirty(true);
-                    }}
-                    className="text-[#B52335] hover:underline"
-                  >
-                    Hapus gambar
-                  </button>
-                </div>
-              </div>
-            )}
-            <div>
-              <div className="flex justify-between text-[11px] text-[#475569] mb-1">
-                <label htmlFor="art-featured-alt">Alt Text Gambar</label>
-                <span className="font-mono-tabular">{featuredImageAlt.length}/250</span>
-              </div>
-              <input
-                id="art-featured-alt"
-                type="text"
-                maxLength={250}
-                value={featuredImageAlt}
-                onChange={(e) => {
-                  setFeaturedImageAlt(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder="Alt text wajib (deskripsi foto)"
-                aria-label="Alt text gambar utama"
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-              />
-            </div>
-            <div>
-              <div className="flex justify-between text-[11px] text-[#475569] mb-1">
-                <label htmlFor="art-featured-caption">Keterangan Foto (Caption)</label>
-                <span className="font-mono-tabular">{featuredImageCaption.length}/500</span>
-              </div>
-              <input
-                id="art-featured-caption"
-                type="text"
-                maxLength={500}
-                value={featuredImageCaption}
-                onChange={(e) => {
-                  setFeaturedImageCaption(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder="Keterangan foto (caption)"
-                aria-label="Caption gambar utama"
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-              />
-            </div>
-            <input
-              type="text"
-              value={sourceAttribution}
-              onChange={(e) => {
-                setSourceAttribution(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="Sumber / atribusi berita"
-              aria-label="Sumber berita"
-              className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-            />
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-md p-5 space-y-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#081B3A]">
-              Metadata SEO
-            </h2>
-            <div>
-              <div className="flex justify-between text-[11px] text-[#475569] mb-1">
-                <label htmlFor="seo-title">SEO Title</label>
-                <span className="font-mono-tabular">{seoTitle.length}/60</span>
-              </div>
-              <input
-                id="seo-title"
-                type="text"
-                value={seoTitle}
-                onChange={(e) => {
-                  setSeoTitle(e.target.value);
-                  setDirty(true);
-                }}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-              />
-            </div>
-            <div>
-              <div className="flex justify-between text-[11px] text-[#475569] mb-1">
-                <label htmlFor="seo-desc">Meta Description</label>
-                <span className="font-mono-tabular">{seoDescription.length}/160</span>
-              </div>
-              <textarea
-                id="seo-desc"
-                rows={3}
-                value={seoDescription}
-                onChange={(e) => {
-                  setSeoDescription(e.target.value);
-                  setDirty(true);
-                }}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-              />
-            </div>
-            <input
-              type="text"
-              value={focusKeyword}
-              onChange={(e) => {
-                setFocusKeyword(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="Focus keyword"
-              aria-label="Focus keyword"
-              className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
-            />
-            <div>
-              <label htmlFor="seo-canonical" className="block text-[11px] text-[#475569] mb-1">
-                Canonical URL Kustom (Opsional)
-              </label>
-              <input
-                id="seo-canonical"
-                type="url"
-                value={canonicalUrl}
-                onChange={(e) => {
-                  setCanonicalUrl(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder="https://prabusakti.vercel.app/berita/..."
-                className="w-full px-3 py-2 border border-slate-300 rounded text-xs font-mono-tabular"
-              />
-            </div>
-          </div>
-        </div>
+        <AdminArticleSidebar
+          canPublish={canPublish}
+          categories={categories}
+          authors={authors}
+          tags={tags}
+          hasMediaLibrary={mediaList.length > 0}
+          categoryId={categoryId}
+          onChangeCategoryId={(val) => {
+            setCategoryId(val);
+            markDirty(true);
+          }}
+          authorId={authorId}
+          onChangeAuthorId={(val) => {
+            setAuthorId(val);
+            markDirty(true);
+          }}
+          contentOrigin={contentOrigin}
+          onChangeContentOrigin={(val) => {
+            setContentOrigin(val);
+            markDirty(true);
+          }}
+          status={status}
+          onChangeStatus={(val) => {
+            setStatus(val);
+            markDirty(true);
+          }}
+          scheduledAt={scheduledAt}
+          onChangeScheduledAt={(val) => {
+            setScheduledAt(val);
+            markDirty(true);
+          }}
+          isHeadline={isHeadline}
+          onChangeIsHeadline={(val) => {
+            setIsHeadline(val);
+            markDirty(true);
+          }}
+          isFeatured={isFeatured}
+          onChangeIsFeatured={(val) => {
+            setIsFeatured(val);
+            markDirty(true);
+          }}
+          isBreaking={isBreaking}
+          onChangeIsBreaking={(val) => {
+            setIsBreaking(val);
+            markDirty(true);
+          }}
+          breakingUntil={breakingUntil}
+          onChangeBreakingUntil={(val) => {
+            setBreakingUntil(val);
+            markDirty(true);
+          }}
+          selectedTagSlugs={selectedTagSlugs}
+          onChangeSelectedTagSlugs={(next) => {
+            setSelectedTagSlugs(next);
+            markDirty(true);
+          }}
+          featuredImageUrl={featuredImageUrl}
+          onChangeFeaturedImageUrl={(val) => {
+            setFeaturedImageUrl(val);
+            markDirty(true);
+          }}
+          featuredImageAlt={featuredImageAlt}
+          onChangeFeaturedImageAlt={(val) => {
+            setFeaturedImageAlt(val);
+            markDirty(true);
+          }}
+          featuredImageCaption={featuredImageCaption}
+          onChangeFeaturedImageCaption={(val) => {
+            setFeaturedImageCaption(val);
+            markDirty(true);
+          }}
+          sourceAttribution={sourceAttribution}
+          onChangeSourceAttribution={(val) => {
+            setSourceAttribution(val);
+            markDirty(true);
+          }}
+          seoTitle={seoTitle}
+          onChangeSeoTitle={(val) => {
+            setSeoTitle(val);
+            markDirty(true);
+          }}
+          seoDescription={seoDescription}
+          onChangeSeoDescription={(val) => {
+            setSeoDescription(val);
+            markDirty(true);
+          }}
+          focusKeyword={focusKeyword}
+          onChangeFocusKeyword={(val) => {
+            setFocusKeyword(val);
+            markDirty(true);
+          }}
+          canonicalUrl={canonicalUrl}
+          onChangeCanonicalUrl={(val) => {
+            setCanonicalUrl(val);
+            markDirty(true);
+          }}
+          ogImageUrl={ogImageUrl}
+          onChangeOgImageUrl={(val) => {
+            setOgImageUrl(val);
+            markDirty(true);
+          }}
+          onOpenFeaturedMediaPicker={() => {
+            setInlineInsertHandler(null);
+            setMediaTarget('featured');
+            setMediaPickerOpen(true);
+          }}
+          onOpenOgMediaPicker={() => {
+            setInlineInsertHandler(null);
+            setMediaTarget('og');
+            setMediaPickerOpen(true);
+          }}
+        />
       </div>
 
       <ArticlePreviewModal
@@ -860,6 +718,13 @@ export function AdminArticleEditor({
         status={status}
         title={title}
         subtitle={subtitle}
+        excerpt={excerpt}
+        categoryName={activeCategoryName}
+        authorName={activeAuthorName}
+        contentOrigin={contentOrigin}
+        featuredImageUrl={featuredImageUrl}
+        featuredImageAlt={featuredImageAlt}
+        featuredImageCaption={featuredImageCaption}
         contentHtml={contentHtml}
       />
 
@@ -871,7 +736,7 @@ export function AdminArticleEditor({
           setTitle(rev.title);
           if (rev.excerpt) setExcerpt(rev.excerpt);
           setContentHtml(rev.contentHtml);
-          setDirty(true);
+          markDirty(true);
           setRevisionsOpen(false);
         }}
       />
@@ -883,7 +748,7 @@ export function AdminArticleEditor({
           setMediaPickerOpen(false);
         }}
         mediaList={mediaList}
-        isInlineInsert={Boolean(inlineInsertHandler)}
+        pickerMode={mediaTarget}
         inlineUrlInput={inlineUrlInput}
         inlineAltInput={inlineAltInput}
         onChangeInlineUrl={setInlineUrlInput}
@@ -895,14 +760,16 @@ export function AdminArticleEditor({
           setMediaPickerOpen(false);
         }}
         onSelectMedia={(m) => {
-          if (inlineInsertHandler) {
+          if (mediaTarget === 'inline' && inlineInsertHandler) {
             inlineInsertHandler(m.url, m.altText, m.caption);
+          } else if (mediaTarget === 'og') {
+            setOgImageUrl(m.url);
           } else {
             setFeaturedImageUrl(m.url);
             setFeaturedImageAlt(m.altText);
             if (m.caption) setFeaturedImageCaption(m.caption);
           }
-          setDirty(true);
+          markDirty(true);
           setInlineInsertHandler(null);
           setMediaPickerOpen(false);
         }}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateScheduledPublishAt } from './editorialLite';
 
 export const slugRegex = /^[a-z0-9-]+$/;
 
@@ -19,67 +20,79 @@ export const imageUrlFieldSchema = z
   )
   .optional();
 
-export const articleFormSchema = z.object({
-  title: z
-    .string()
-    .trim()
-    .min(5, 'Judul minimal 5 karakter')
-    .max(200, 'Judul maksimal 200 karakter'),
-  slug: z
-    .string()
-    .trim()
-    .min(3, 'Slug minimal 3 karakter')
-    .max(180, 'Slug maksimal 180 karakter')
-    .regex(slugRegex, 'Slug hanya boleh huruf kecil, angka, dan tanda hubung'),
-  subtitle: z.string().trim().max(300, 'Subjudul maksimal 300 karakter').optional(),
-  excerpt: z
-    .string()
-    .trim()
-    .min(10, 'Ringkasan minimal 10 karakter')
-    .max(500, 'Ringkasan maksimal 500 karakter'),
-  contentHtml: z.string().trim().min(20, 'Isi berita minimal 20 karakter'),
-  categoryId: z.string().min(1, 'Kategori wajib dipilih'),
-  authorId: z.string().min(1, 'Penulis wajib dipilih'),
-  featuredImageUrl: imageUrlFieldSchema,
-  featuredImageAlt: z
-    .string()
-    .trim()
-    .max(250, 'Alt text gambar utama maksimal 250 karakter')
-    .optional(),
-  featuredImageCaption: z
-    .string()
-    .trim()
-    .max(500, 'Keterangan foto (caption) maksimal 500 karakter')
-    .optional(),
-  sourceAttribution: z
-    .string()
-    .trim()
-    .max(200, 'Sumber / atribusi berita maksimal 200 karakter')
-    .optional(),
-  seoTitle: z.string().trim().max(120, 'SEO Title maksimal 120 karakter').optional(),
-  seoDescription: z
-    .string()
-    .trim()
-    .max(320, 'Meta Description maksimal 320 karakter')
-    .optional(),
-  focusKeyword: z
-    .string()
-    .trim()
-    .max(100, 'Focus keyword maksimal 100 karakter')
-    .optional(),
-  canonicalUrl: z
-    .string()
-    .trim()
-    .max(500, 'Canonical URL maksimal 500 karakter')
-    .optional(),
-  contentOrigin: z.enum(['NEWSROOM', 'ORGANIZATION', 'PARTNER']),
-  status: z.enum(['DRAFT', 'PENDING_REVIEW', 'SCHEDULED', 'PUBLISHED', 'ARCHIVED']),
-  isBreaking: z.boolean(),
-  breakingUntil: z.string().optional().nullable(),
-  isFeatured: z.boolean(),
-  isHeadline: z.boolean(),
-  scheduledAt: z.string().optional().nullable(),
-});
+export const articleFormSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(5, 'Judul minimal 5 karakter')
+      .max(200, 'Judul maksimal 200 karakter'),
+    slug: z
+      .string()
+      .trim()
+      .min(3, 'Slug minimal 3 karakter')
+      .max(180, 'Slug maksimal 180 karakter')
+      .regex(slugRegex, 'Slug hanya boleh huruf kecil, angka, dan tanda hubung'),
+    subtitle: z.string().trim().max(300, 'Subjudul maksimal 300 karakter').optional(),
+    excerpt: z
+      .string()
+      .trim()
+      .min(10, 'Ringkasan minimal 10 karakter')
+      .max(500, 'Ringkasan maksimal 500 karakter'),
+    contentHtml: z.string().trim().min(20, 'Isi berita minimal 20 karakter'),
+    categoryId: z.string().min(1, 'Kategori wajib dipilih'),
+    authorId: z.string().min(1, 'Penulis wajib dipilih'),
+    featuredImageUrl: imageUrlFieldSchema,
+    featuredImageAlt: z
+      .string()
+      .trim()
+      .max(250, 'Alt text gambar utama maksimal 250 karakter')
+      .optional(),
+    featuredImageCaption: z
+      .string()
+      .trim()
+      .max(500, 'Keterangan foto (caption) maksimal 500 karakter')
+      .optional(),
+    sourceAttribution: z
+      .string()
+      .trim()
+      .max(200, 'Sumber / atribusi berita maksimal 200 karakter')
+      .optional(),
+    seoTitle: z.string().trim().max(120, 'SEO Title maksimal 120 karakter').optional(),
+    seoDescription: z
+      .string()
+      .trim()
+      .max(320, 'Meta Description maksimal 320 karakter')
+      .optional(),
+    focusKeyword: z
+      .string()
+      .trim()
+      .max(100, 'Focus keyword maksimal 100 karakter')
+      .optional(),
+    canonicalUrl: z
+      .string()
+      .trim()
+      .max(500, 'Canonical URL maksimal 500 karakter')
+      .optional(),
+    ogImageUrl: imageUrlFieldSchema,
+    contentOrigin: z.enum(['NEWSROOM', 'ORGANIZATION', 'PARTNER']),
+    status: z.enum(['DRAFT', 'PENDING_REVIEW', 'SCHEDULED', 'PUBLISHED', 'ARCHIVED']),
+    isBreaking: z.boolean(),
+    breakingUntil: z.string().optional().nullable(),
+    isFeatured: z.boolean(),
+    isHeadline: z.boolean(),
+    scheduledAt: z.string().optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    const scheduleError = validateScheduledPublishAt(data.status, data.scheduledAt);
+    if (scheduleError) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: scheduleError,
+        path: ['scheduledAt'],
+      });
+    }
+  });
 
 export const categoryFormSchema = z.object({
   name: z.string().trim().min(2, 'Nama kategori minimal 2 karakter').max(80),

@@ -1,8 +1,17 @@
 import React from 'react';
 import { RotateCcw } from 'lucide-react';
-import { formatWibDate, sanitizeArticleHtml } from '../../lib/editorial';
+import {
+  formatWibDate,
+  getContentOriginLabel,
+  sanitizeArticleHtml,
+} from '../../lib/editorial';
 import { AccessibleModal } from './AccessibleModal';
-import type { ArticleRevision, ArticleStatus, MediaItem } from '../../types/editorial';
+import type {
+  ArticleRevision,
+  ArticleStatus,
+  ContentOrigin,
+  MediaItem,
+} from '../../types/editorial';
 
 export function ArticlePreviewModal({
   open,
@@ -10,6 +19,13 @@ export function ArticlePreviewModal({
   status,
   title,
   subtitle,
+  excerpt,
+  categoryName,
+  authorName,
+  contentOrigin,
+  featuredImageUrl,
+  featuredImageAlt,
+  featuredImageCaption,
   contentHtml,
 }: {
   open: boolean;
@@ -17,6 +33,13 @@ export function ArticlePreviewModal({
   status: ArticleStatus;
   title: string;
   subtitle: string;
+  excerpt?: string;
+  categoryName?: string;
+  authorName?: string;
+  contentOrigin?: ContentOrigin;
+  featuredImageUrl?: string;
+  featuredImageAlt?: string;
+  featuredImageCaption?: string;
   contentHtml: string;
 }) {
   return (
@@ -39,10 +62,42 @@ export function ArticlePreviewModal({
           Tutup
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+        {categoryName && (
+          <span className="text-[#B52335]">{categoryName}</span>
+        )}
+        {contentOrigin && (
+          <span>· {getContentOriginLabel(contentOrigin)}</span>
+        )}
+      </div>
       <h2 id="article-preview-title" className="font-editorial text-2xl font-bold text-[#081B3A]">
         {title || 'Tanpa Judul'}
       </h2>
       {subtitle && <p className="text-sm text-[#475569]">{subtitle}</p>}
+      {authorName && (
+        <p className="text-xs text-[#475569]">
+          Oleh <strong className="text-[#081B3A]">{authorName}</strong>
+        </p>
+      )}
+      {featuredImageUrl && (
+        <figure className="space-y-1.5">
+          <img
+            src={featuredImageUrl}
+            alt={featuredImageAlt || title || 'Gambar utama'}
+            className="w-full max-h-80 object-cover rounded border border-slate-200"
+          />
+          {featuredImageCaption && (
+            <figcaption className="text-xs text-[#475569] italic">
+              {featuredImageCaption}
+            </figcaption>
+          )}
+        </figure>
+      )}
+      {excerpt && (
+        <p className="text-sm font-medium text-[#172033] border-l-2 border-[#B52335] pl-3">
+          {excerpt}
+        </p>
+      )}
       <div
         className="editorial-prose"
         dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(contentHtml) }}
@@ -110,7 +165,7 @@ export function ArticleMediaPickerModal({
   open,
   onClose,
   mediaList,
-  isInlineInsert,
+  pickerMode,
   inlineUrlInput,
   inlineAltInput,
   onChangeInlineUrl,
@@ -121,7 +176,7 @@ export function ArticleMediaPickerModal({
   open: boolean;
   onClose: () => void;
   mediaList: MediaItem[];
-  isInlineInsert: boolean;
+  pickerMode: 'inline' | 'featured' | 'og';
   inlineUrlInput: string;
   inlineAltInput: string;
   onChangeInlineUrl: (val: string) => void;
@@ -129,6 +184,13 @@ export function ArticleMediaPickerModal({
   onInsertInlineUrl: () => void;
   onSelectMedia: (item: MediaItem) => void;
 }) {
+  const modalTitle =
+    pickerMode === 'inline'
+      ? 'Sisipkan Gambar ke Isi Artikel'
+      : pickerMode === 'og'
+        ? 'Pilih OG Image dari Media Library'
+        : 'Pilih Gambar dari Media Library';
+
   return (
     <AccessibleModal
       open={open}
@@ -139,7 +201,7 @@ export function ArticleMediaPickerModal({
     >
       <div className="flex items-center justify-between pb-3 border-b border-slate-200">
         <h2 id="article-media-picker-title" className="font-editorial text-lg font-bold text-[#081B3A]">
-          {isInlineInsert ? 'Sisipkan Gambar ke Isi Artikel' : 'Pilih Gambar dari Media Library'}
+          {modalTitle}
         </h2>
         <button
           type="button"
@@ -149,7 +211,7 @@ export function ArticleMediaPickerModal({
           Tutup
         </button>
       </div>
-      {isInlineInsert && (
+      {pickerMode === 'inline' && (
         <div className="p-3 bg-[#F4F5F7] border border-slate-200 rounded space-y-2 text-xs">
           <p className="font-semibold text-[#081B3A]">
             Sisipkan lewat URL atau pilih gambar dari Media Library di bawah:

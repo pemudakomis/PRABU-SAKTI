@@ -1,13 +1,17 @@
 import sanitizeHtml from 'sanitize-html';
 import type { StaffRole } from '../types/editorial';
 import {
+  MAX_ARTICLE_TAGS,
   buildResponsiveImageProps,
   buildTickerTrackItems,
+  canToggleArticleTag,
   computeScaledImageDimensions,
   estimateDataUrlBytes,
   estimateReadingTimeMinutes,
+  findSlugConflictId,
   formatWibDate,
   getContentOriginLabel,
+  getSeoLengthTone,
   getWibDateKey,
   hasViewedArticleToday,
   isBreakingActive,
@@ -22,16 +26,21 @@ import {
   stripHtmlTags,
   stripManagerPlaceholderHtml,
   validateArticlePayloadForFirestore,
+  validateScheduledPublishAt,
 } from './editorialLite';
 
 export {
+  MAX_ARTICLE_TAGS,
   buildResponsiveImageProps,
   buildTickerTrackItems,
+  canToggleArticleTag,
   computeScaledImageDimensions,
   estimateDataUrlBytes,
   estimateReadingTimeMinutes,
+  findSlugConflictId,
   formatWibDate,
   getContentOriginLabel,
+  getSeoLengthTone,
   getWibDateKey,
   hasViewedArticleToday,
   isBreakingActive,
@@ -46,6 +55,7 @@ export {
   stripHtmlTags,
   stripManagerPlaceholderHtml,
   validateArticlePayloadForFirestore,
+  validateScheduledPublishAt,
 };
 
 export type RbacAction =
