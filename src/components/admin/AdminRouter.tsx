@@ -10,49 +10,49 @@ const AdminDashboardOverview = React.lazy(() =>
   import('./AdminDashboardOverview').then((m) => ({ default: m.AdminDashboardOverview }))
 );
 const AdminArticleList = React.lazy(() =>
-  import('./AdminArticlesModule').then((m) => ({ default: m.AdminArticleList }))
+  import('./AdminArticleList').then((m) => ({ default: m.AdminArticleList }))
 );
 const AdminArticleEditor = React.lazy(() =>
-  import('./AdminArticlesModule').then((m) => ({ default: m.AdminArticleEditor }))
+  import('./AdminArticleEditor').then((m) => ({ default: m.AdminArticleEditor }))
 );
 const AdminCategoriesPage = React.lazy(() =>
-  import('./AdminTaxonomyAndMedia').then((m) => ({ default: m.AdminCategoriesPage }))
+  import('./AdminTaxonomyPages').then((m) => ({ default: m.AdminCategoriesPage }))
 );
 const AdminTagsPage = React.lazy(() =>
-  import('./AdminTaxonomyAndMedia').then((m) => ({ default: m.AdminTagsPage }))
+  import('./AdminTaxonomyPages').then((m) => ({ default: m.AdminTagsPage }))
 );
 const AdminMediaLibraryPage = React.lazy(() =>
-  import('./AdminTaxonomyAndMedia').then((m) => ({ default: m.AdminMediaLibraryPage }))
+  import('./AdminMediaLibraryPage').then((m) => ({ default: m.AdminMediaLibraryPage }))
 );
 const AdminSocialPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminSocialPage }))
+  import('./AdminSocialPage').then((m) => ({ default: m.AdminSocialPage }))
 );
 const AdminAuthorsPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminAuthorsPage }))
+  import('./AdminAuthorsStaffPages').then((m) => ({ default: m.AdminAuthorsPage }))
 );
 const AdminStaffPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminStaffPage }))
+  import('./AdminAuthorsStaffPages').then((m) => ({ default: m.AdminStaffPage }))
 );
 const AdminContentPagesEditor = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminContentPagesEditor }))
+  import('./AdminContentPagesEditor').then((m) => ({ default: m.AdminContentPagesEditor }))
 );
 const AdminUsersRbacPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminUsersRbacPage }))
+  import('./AdminUsersRbacPage').then((m) => ({ default: m.AdminUsersRbacPage }))
 );
 const AdminSeoRedirectsPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminSeoRedirectsPage }))
+  import('./AdminSeoSettingsPages').then((m) => ({ default: m.AdminSeoRedirectsPage }))
 );
 const AdminSettingsPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminSettingsPage }))
+  import('./AdminSeoSettingsPages').then((m) => ({ default: m.AdminSettingsPage }))
 );
 const AdminMessagesPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminMessagesPage }))
+  import('./AdminLogsMessagesSecurityPages').then((m) => ({ default: m.AdminMessagesPage }))
 );
 const AdminAuditLogPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminAuditLogPage }))
+  import('./AdminLogsMessagesSecurityPages').then((m) => ({ default: m.AdminAuditLogPage }))
 );
 const AdminAccountSecurityPage = React.lazy(() =>
-  import('./AdminSocialAndSiteModules').then((m) => ({ default: m.AdminAccountSecurityPage }))
+  import('./AdminLogsMessagesSecurityPages').then((m) => ({ default: m.AdminAccountSecurityPage }))
 );
 
 function AdminModuleFallback() {
