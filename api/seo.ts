@@ -1,15 +1,13 @@
 import {
   applySecurityHeaders,
   buildRobotsTxt,
-  generateNewsSitemapXml,
   generatePublicBootstrapData,
-  generateRssFeedXml,
-  generateSitemapXml,
   getRequestOrigin,
   injectSeoIntoHtml,
   loadBuiltSpaHtmlTemplate,
   renderSocialMetaHtml,
   resolvePublicPageSeo,
+  resolveXmlFeedHttpResponse,
   sendJson,
   sendText,
   type NodeHttpRequestLike,
@@ -69,32 +67,21 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
     return;
   }
 
-  res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
-
   if (type === 'robots') {
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
     sendText(res, 200, 'text/plain', buildRobotsTxt(origin));
     return;
   }
 
-  if (type === 'sitemap') {
-    const xml = await generateSitemapXml(origin);
-    sendText(res, 200, 'application/xml', xml);
-    return;
-  }
-
-  if (type === 'news-sitemap') {
-    const xml = await generateNewsSitemapXml(origin);
-    sendText(res, 200, 'application/xml', xml);
-    return;
-  }
-
-  if (type === 'feed') {
-    const xml = await generateRssFeedXml(origin);
-    sendText(res, 200, 'application/rss+xml', xml);
+  if (type === 'sitemap' || type === 'news-sitemap' || type === 'feed') {
+    const out = await resolveXmlFeedHttpResponse(type, origin);
+    res.setHeader('Cache-Control', out.cacheControl);
+    sendText(res, out.status, out.contentType, out.body);
     return;
   }
 
   if (type === 'meta') {
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
     const rawKind = getQueryParam(req, 'kind');
     const kind = rawKind === 'social' ? 'social' : 'article';
     const slug = getQueryParam(req, 'slug');

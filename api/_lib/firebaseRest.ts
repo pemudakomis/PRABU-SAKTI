@@ -160,8 +160,16 @@ export function decodeServerFirestoreFields(
   return out;
 }
 
+export interface FetchPublicCollectionOptions {
+  selectFields?: string[];
+  strict?: boolean;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+}
+
 export async function fetchPublicFirestoreCollection(
-  collectionName: string
+  collectionName: string,
+  options?: FetchPublicCollectionOptions
 ): Promise<Array<Record<string, FirestoreFieldVal>>> {
   const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
   const baseUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`;
@@ -169,6 +177,10 @@ export async function fetchPublicFirestoreCollection(
   let lastDocName: string | undefined;
   const pageLimit = 200;
   const maxPages = 10;
+  const strict = options?.strict === true;
+  const timeoutMs = options?.timeoutMs ?? 5000;
+  const fetchImpl = options?.fetchFn ?? fetch;
+  const selectFields = options?.selectFields?.filter((f) => f.trim().length > 0);
 
   let whereClause: Record<string, unknown> | undefined;
   if (collectionName === 'articles') {
@@ -210,6 +222,11 @@ export async function fetchPublicFirestoreCollection(
         orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
         limit: pageLimit,
       };
+      if (selectFields && selectFields.length > 0) {
+        structuredQuery.select = {
+          fields: selectFields.map((fieldPath) => ({ fieldPath })),
+        };
+      }
       if (whereClause) structuredQuery.where = whereClause;
       if (lastDocName) {
         structuredQuery.startAt = {
@@ -219,25 +236,34 @@ export async function fetchPublicFirestoreCollection(
       }
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const response = await fetch(baseUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ structuredQuery }),
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let response: Response;
+      try {
+        response = await fetchImpl(baseUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ structuredQuery }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
 
-      if (!response.ok) break;
+      if (!response.ok) {
+        if (strict) {
+          throw new Error(`Firestore query for ${collectionName} failed (${response.status})`);
+        }
+        break;
+      }
       const rows = (await response.json()) as Array<{
         document?: FirestoreDocRecord;
       }>;
       const docs = rows
         .map((r) => r.document)
-        .filter((d): d is FirestoreDocRecord => Boolean(d?.name && d?.fields));
+        .filter((d): d is FirestoreDocRecord => Boolean(d?.name));
 
       for (const d of docs) {
-        results.push(d.fields!);
+        results.push(d.fields ?? {});
       }
 
       if (docs.length < pageLimit) break;
@@ -245,7 +271,10 @@ export async function fetchPublicFirestoreCollection(
       if (!lastDocName) break;
     }
     return results;
-  } catch {
+  } catch (err) {
+    if (strict) {
+      throw err;
+    }
     return results;
   }
 }

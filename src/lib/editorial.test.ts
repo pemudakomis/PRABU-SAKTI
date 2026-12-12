@@ -48,6 +48,7 @@ import {
   clearRateBucketForTests,
   executeScheduledPublishing,
   extractCloudinaryAssetInfo,
+  fetchPublicFirestoreCollection,
   getRateBucketSize,
   getRequestOrigin,
   getWibDateKeyServer,
@@ -56,6 +57,7 @@ import {
   processContactSubmission,
   recordArticleViewServer,
   resolvePublicPageSeo,
+  resolveXmlFeedHttpResponse,
   SERVER_DEFAULT_OG_IMAGE_PATH,
   signCloudinaryParams,
   validateMediaPayload,
@@ -261,6 +263,9 @@ test('SEO XML and robots builders escape XML, filter sample docs, sort RSS newes
       slug: 'berita-arsip-lama',
       excerpt: 'Sudah lebih dari 48 jam.',
       status: 'PUBLISHED',
+      categorySlug: 'nasional',
+      tagSlugs: ['ekonomi'],
+      authorSlug: 'tim-redaksi',
       publishedAt: '2026-12-01T08:00:00Z',
       lastmod: '2026-12-01T08:00:00Z',
     },
@@ -269,6 +274,9 @@ test('SEO XML and robots builders escape XML, filter sample docs, sort RSS newes
       slug: 'berita-aksi-terbaru',
       excerpt: 'Ringkasan berita <penting> & akurat.',
       status: 'PUBLISHED',
+      categorySlug: 'nasional',
+      tagSlugs: ['ekonomi', 'sosial'],
+      authorSlug: 'penulis-nonaktif',
       publishedAt: '2026-12-06T08:00:00Z',
       lastmod: '2026-12-06T08:00:00Z',
     },
@@ -277,6 +285,9 @@ test('SEO XML and robots builders escape XML, filter sample docs, sort RSS newes
       slug: 'berita-contoh-sample',
       excerpt: 'Tidak boleh masuk sitemap atau RSS.',
       status: 'PUBLISHED',
+      categorySlug: 'kategori-khusus-sample',
+      tagSlugs: ['tag-khusus-sample'],
+      authorSlug: 'penulis-tanpa-berita',
       isSample: true,
       publishedAt: '2026-12-06T10:00:00Z',
       lastmod: '2026-12-06T10:00:00Z',
@@ -285,8 +296,21 @@ test('SEO XML and robots builders escape XML, filter sample docs, sort RSS newes
 
   const sitemap = buildSitemapXml('https://prabusakti.id', {
     articles: docs,
-    categories: [{ slug: 'nasional' }],
-    tags: [{ slug: 'ekonomi' }],
+    categories: [
+      { slug: 'nasional' },
+      { slug: 'kategori-kosong' },
+      { slug: 'kategori-khusus-sample' },
+    ],
+    tags: [
+      { slug: 'ekonomi' },
+      { slug: 'tag-sepi' },
+      { slug: 'tag-khusus-sample' },
+    ],
+    authors: [
+      { slug: 'tim-redaksi', active: true },
+      { slug: 'penulis-nonaktif', active: false },
+      { slug: 'penulis-tanpa-berita', active: true },
+    ],
     socialActivities: [
       {
         slug: 'aksi-sosial-1',
@@ -309,6 +333,15 @@ test('SEO XML and robots builders escape XML, filter sample docs, sort RSS newes
   assert.equal(sitemap.includes('https://prabusakti.id/berita/berita-aksi-terbaru'), true);
   assert.equal(sitemap.includes('https://prabusakti.id/berita/berita-arsip-lama'), true);
   assert.equal(sitemap.includes('berita-contoh-sample'), false);
+  assert.equal(sitemap.includes('https://prabusakti.id/kategori/nasional'), true);
+  assert.equal(sitemap.includes('kategori-kosong'), false);
+  assert.equal(sitemap.includes('kategori-khusus-sample'), false);
+  assert.equal(sitemap.includes('https://prabusakti.id/tag/ekonomi'), true);
+  assert.equal(sitemap.includes('tag-sepi'), false);
+  assert.equal(sitemap.includes('tag-khusus-sample'), false);
+  assert.equal(sitemap.includes('https://prabusakti.id/penulis/tim-redaksi'), true);
+  assert.equal(sitemap.includes('penulis-nonaktif'), false);
+  assert.equal(sitemap.includes('penulis-tanpa-berita'), false);
   assert.equal(sitemap.includes('https://prabusakti.id/sosial/aksi-sosial-1'), true);
   assert.equal(sitemap.includes('aksi-tanpa-persetujuan'), false);
   assert.equal(sitemap.includes('aksi-contoh'), false);
@@ -324,6 +357,67 @@ test('SEO XML and robots builders escape XML, filter sample docs, sort RSS newes
   assert.equal(rss.includes('berita-contoh-sample'), false);
   // Newest article appears before older archive article in RSS
   assert.ok(rss.indexOf('berita-aksi-terbaru') < rss.indexOf('berita-arsip-lama'));
+});
+
+test('fetchPublicFirestoreCollection sends select projection and resolveXmlFeedHttpResponse returns 503 no-store on failure', async () => {
+  let capturedBody = '';
+  const mockOkFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    capturedBody = String(init?.body ?? '');
+    return new Response(
+      JSON.stringify([
+        {
+          document: {
+            name: 'projects/p/databases/d/documents/articles/a1',
+            fields: { slug: { stringValue: 'uji-artikel' } },
+          },
+        },
+      ]),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  const docs = await fetchPublicFirestoreCollection('articles', {
+    selectFields: ['slug', 'status'],
+    strict: true,
+    fetchFn: mockOkFetch,
+  });
+  assert.equal(docs.length, 1);
+  assert.equal(docs[0]?.slug?.stringValue, 'uji-artikel');
+  const parsedBody = JSON.parse(capturedBody) as {
+    structuredQuery?: { select?: { fields?: Array<{ fieldPath: string }> } };
+  };
+  assert.deepEqual(parsedBody.structuredQuery?.select?.fields, [
+    { fieldPath: 'slug' },
+    { fieldPath: 'status' },
+  ]);
+
+  const mockFailFetch = (async () =>
+    new Response('Service Unavailable', { status: 503 })) as typeof fetch;
+  await assert.rejects(
+    () =>
+      fetchPublicFirestoreCollection('articles', {
+        selectFields: ['slug'],
+        strict: true,
+        fetchFn: mockFailFetch,
+      }),
+    /503/
+  );
+
+  const okRes = await resolveXmlFeedHttpResponse('sitemap', 'https://prabusakti.id', {
+    sitemap: async () => '<urlset></urlset>',
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.contentType, 'application/xml');
+  assert.equal(okRes.cacheControl, 'public, s-maxage=300, stale-while-revalidate=600');
+
+  const errRes = await resolveXmlFeedHttpResponse('feed', 'https://prabusakti.id', {
+    feed: async () => {
+      throw new Error('Firestore timeout');
+    },
+  });
+  assert.equal(errRes.status, 503);
+  assert.equal(errRes.contentType, 'text/plain');
+  assert.equal(errRes.cacheControl, 'no-store');
 });
 
 test('decodeFirestoreFields decodes Firestore REST string, boolean, number, timestamp, array, map, and null values', () => {

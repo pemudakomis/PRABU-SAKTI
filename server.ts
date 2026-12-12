@@ -9,10 +9,7 @@ import {
   checkServerHealth,
   destroyMediaAssetServer,
   executeScheduledPublishing,
-  generateNewsSitemapXml,
   generatePublicBootstrapData,
-  generateRssFeedXml,
-  generateSitemapXml,
   getAuthSetupStatusServer,
   getClientIp,
   getRequestOrigin,
@@ -22,6 +19,7 @@ import {
   recordArticleViewServer,
   renderSocialMetaHtml,
   resolvePublicPageSeo,
+  resolveXmlFeedHttpResponse,
   validateMediaPayload,
   verifyAdminSetupCode,
 } from './api/_lib/serverBackend.js';
@@ -122,14 +120,10 @@ app.get('/api/seo', async (req, res) => {
   if (type === 'robots') {
     return res.type('text/plain').send(buildRobotsTxt(origin));
   }
-  if (type === 'sitemap') {
-    return res.type('application/xml').send(await generateSitemapXml(origin));
-  }
-  if (type === 'news-sitemap') {
-    return res.type('application/xml').send(await generateNewsSitemapXml(origin));
-  }
-  if (type === 'feed') {
-    return res.type('application/rss+xml').send(await generateRssFeedXml(origin));
+  if (type === 'sitemap' || type === 'news-sitemap' || type === 'feed') {
+    const out = await resolveXmlFeedHttpResponse(type, origin);
+    res.setHeader('Cache-Control', out.cacheControl);
+    return res.status(out.status).type(out.contentType).send(out.body);
   }
   if (type === 'meta') {
     const kind = req.query.kind === 'social' ? 'social' : 'article';
@@ -167,20 +161,23 @@ app.get('/.well-known/ard.json', (_req, res) => {
 
 app.get('/sitemap.xml', async (req, res) => {
   const origin = getRequestOrigin(req, PORT);
-  const xml = await generateSitemapXml(origin);
-  res.type('application/xml').send(xml);
+  const out = await resolveXmlFeedHttpResponse('sitemap', origin);
+  res.setHeader('Cache-Control', out.cacheControl);
+  res.status(out.status).type(out.contentType).send(out.body);
 });
 
 app.get('/news-sitemap.xml', async (req, res) => {
   const origin = getRequestOrigin(req, PORT);
-  const xml = await generateNewsSitemapXml(origin);
-  res.type('application/xml').send(xml);
+  const out = await resolveXmlFeedHttpResponse('news-sitemap', origin);
+  res.setHeader('Cache-Control', out.cacheControl);
+  res.status(out.status).type(out.contentType).send(out.body);
 });
 
 app.get('/feed.xml', async (req, res) => {
   const origin = getRequestOrigin(req, PORT);
-  const xml = await generateRssFeedXml(origin);
-  res.type('application/rss+xml').send(xml);
+  const out = await resolveXmlFeedHttpResponse('feed', origin);
+  res.setHeader('Cache-Control', out.cacheControl);
+  res.status(out.status).type(out.contentType).send(out.body);
 });
 
 const SOCIAL_BOT_UA = /(WhatsApp|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot)/i;
