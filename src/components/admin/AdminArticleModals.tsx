@@ -3,8 +3,8 @@ import { RotateCcw } from 'lucide-react';
 import {
   formatWibDate,
   getContentOriginLabel,
-  sanitizeArticleHtml,
-} from '../../lib/editorial';
+  sanitizeArticleHtmlClient,
+} from '../../lib/editorialLite';
 import { AccessibleModal } from './AccessibleModal';
 import type {
   ArticleRevision,
@@ -42,6 +42,7 @@ export function ArticlePreviewModal({
   featuredImageCaption?: string;
   contentHtml: string;
 }) {
+  if (!open) return null;
   return (
     <AccessibleModal
       open={open}
@@ -100,7 +101,7 @@ export function ArticlePreviewModal({
       )}
       <div
         className="editorial-prose"
-        dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(contentHtml) }}
+        dangerouslySetInnerHTML={{ __html: sanitizeArticleHtmlClient(contentHtml) }}
       />
     </AccessibleModal>
   );

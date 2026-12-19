@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, History, RotateCcw, Save } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { normalizeSlug, sanitizeArticleHtml } from '../../lib/editorial';
+import { normalizeSlug, sanitizeArticleHtmlClient } from '../../lib/editorialLite';
 import { useRouter } from '../../lib/router';
 import { articleFormSchema } from '../../lib/validation';
 import {
@@ -129,7 +129,7 @@ export function AdminArticleEditor({
         setSlugConflictMsg('');
         setSubtitle(found.subtitle || '');
         setExcerpt(found.excerpt);
-        setContentHtml(found.contentHtml);
+        setContentHtml(found.contentHtml || '<p></p>');
         setContentJson(found.contentJson || '');
         setCategoryId(found.categoryId);
         setSelectedTagSlugs(found.tagSlugs);
@@ -269,7 +269,7 @@ export function AdminArticleEditor({
       return;
     }
 
-    const cleanHtmlLen = sanitizeArticleHtml(parsed.data.contentHtml).trim().length;
+    const cleanHtmlLen = sanitizeArticleHtmlClient(parsed.data.contentHtml).trim().length;
     if (cleanHtmlLen < 20) {
       setErrorMsg('Isi berita setelah sanitasi minimal 20 karakter. Mohon lengkapi isi artikel.');
       return;

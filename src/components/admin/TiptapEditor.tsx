@@ -22,7 +22,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { isSafeEditorImageUrl, isSafeHttpUrl } from '../../lib/editorial';
+import { isSafeEditorImageUrl, isSafeHttpUrl } from '../../lib/editorialLite';
 
 export function TiptapEditor({
   valueHtml,
@@ -49,6 +49,8 @@ export function TiptapEditor({
     extensions: [
       StarterKit.configure({
         heading: { levels: [2, 3, 4] },
+        link: false,
+        underline: false,
       }),
       Underline,
       Link.configure({
@@ -75,7 +77,7 @@ export function TiptapEditor({
   });
 
   useEffect(() => {
-    if (editor && valueHtml !== editor.getHTML()) {
+    if (editor && !editor.isDestroyed && valueHtml !== editor.getHTML()) {
       editor.commands.setContent(valueHtml || '<p></p>', { emitUpdate: false });
     }
   }, [editor, valueHtml]);

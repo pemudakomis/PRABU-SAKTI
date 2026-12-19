@@ -1,57 +1,59 @@
 import React, { Suspense, useEffect } from 'react';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { useRouter } from '../../lib/router';
+import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { AdminLoginPage } from './AdminLoginPage';
 
-const AdminLayout = React.lazy(() =>
+const AdminLayout = lazyWithRetry(() =>
   import('./AdminLayout').then((m) => ({ default: m.AdminLayout }))
 );
-const AdminDashboardOverview = React.lazy(() =>
+const AdminDashboardOverview = lazyWithRetry(() =>
   import('./AdminDashboardOverview').then((m) => ({ default: m.AdminDashboardOverview }))
 );
-const AdminArticleList = React.lazy(() =>
+const AdminArticleList = lazyWithRetry(() =>
   import('./AdminArticleList').then((m) => ({ default: m.AdminArticleList }))
 );
-const AdminArticleEditor = React.lazy(() =>
+const AdminArticleEditor = lazyWithRetry(() =>
   import('./AdminArticleEditor').then((m) => ({ default: m.AdminArticleEditor }))
 );
-const AdminCategoriesPage = React.lazy(() =>
+const AdminCategoriesPage = lazyWithRetry(() =>
   import('./AdminTaxonomyPages').then((m) => ({ default: m.AdminCategoriesPage }))
 );
-const AdminTagsPage = React.lazy(() =>
+const AdminTagsPage = lazyWithRetry(() =>
   import('./AdminTaxonomyPages').then((m) => ({ default: m.AdminTagsPage }))
 );
-const AdminMediaLibraryPage = React.lazy(() =>
+const AdminMediaLibraryPage = lazyWithRetry(() =>
   import('./AdminMediaLibraryPage').then((m) => ({ default: m.AdminMediaLibraryPage }))
 );
-const AdminSocialPage = React.lazy(() =>
+const AdminSocialPage = lazyWithRetry(() =>
   import('./AdminSocialPage').then((m) => ({ default: m.AdminSocialPage }))
 );
-const AdminAuthorsPage = React.lazy(() =>
+const AdminAuthorsPage = lazyWithRetry(() =>
   import('./AdminAuthorsStaffPages').then((m) => ({ default: m.AdminAuthorsPage }))
 );
-const AdminStaffPage = React.lazy(() =>
+const AdminStaffPage = lazyWithRetry(() =>
   import('./AdminAuthorsStaffPages').then((m) => ({ default: m.AdminStaffPage }))
 );
-const AdminContentPagesEditor = React.lazy(() =>
+const AdminContentPagesEditor = lazyWithRetry(() =>
   import('./AdminContentPagesEditor').then((m) => ({ default: m.AdminContentPagesEditor }))
 );
-const AdminUsersRbacPage = React.lazy(() =>
+const AdminUsersRbacPage = lazyWithRetry(() =>
   import('./AdminUsersRbacPage').then((m) => ({ default: m.AdminUsersRbacPage }))
 );
-const AdminSeoRedirectsPage = React.lazy(() =>
+const AdminSeoRedirectsPage = lazyWithRetry(() =>
   import('./AdminSeoSettingsPages').then((m) => ({ default: m.AdminSeoRedirectsPage }))
 );
-const AdminSettingsPage = React.lazy(() =>
+const AdminSettingsPage = lazyWithRetry(() =>
   import('./AdminSeoSettingsPages').then((m) => ({ default: m.AdminSettingsPage }))
 );
-const AdminMessagesPage = React.lazy(() =>
+const AdminMessagesPage = lazyWithRetry(() =>
   import('./AdminLogsMessagesSecurityPages').then((m) => ({ default: m.AdminMessagesPage }))
 );
-const AdminAuditLogPage = React.lazy(() =>
+const AdminAuditLogPage = lazyWithRetry(() =>
   import('./AdminLogsMessagesSecurityPages').then((m) => ({ default: m.AdminAuditLogPage }))
 );
-const AdminAccountSecurityPage = React.lazy(() =>
+const AdminAccountSecurityPage = lazyWithRetry(() =>
   import('./AdminLogsMessagesSecurityPages').then((m) => ({ default: m.AdminAccountSecurityPage }))
 );
 
@@ -173,7 +175,9 @@ function AdminRouterInner({
       }
     >
       <AdminLayout pageTitle={pageTitle}>
-        <Suspense fallback={<AdminModuleFallback />}>{body}</Suspense>
+        <ErrorBoundary compact resetKey={pathname}>
+          <Suspense fallback={<AdminModuleFallback />}>{body}</Suspense>
+        </ErrorBoundary>
       </AdminLayout>
     </Suspense>
   );

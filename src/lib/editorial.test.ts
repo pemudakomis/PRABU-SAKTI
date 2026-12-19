@@ -39,6 +39,12 @@ import {
   toAbsoluteUrl,
 } from './seo';
 import {
+  canAttemptChunkReload,
+  isChunkLoadError,
+  loadWithRetry,
+  markChunkReloadAttempt,
+} from './lazyWithRetry';
+import {
   buildNewsSitemapXml,
   buildRobotsTxt,
   buildRssFeedXml,
@@ -1011,6 +1017,79 @@ test('article editor helpers enforce 15-tag cap, future schedule, SEO tones, and
     }).success,
     false
   );
+});
+
+test('lazyWithRetry helpers detect chunk load errors, retry transient failures, and guard reload loops', async () => {
+  assert.equal(
+    isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://example.com/assets/AdminArticleEditor-abc.js')),
+    true
+  );
+  assert.equal(
+    isChunkLoadError(Object.assign(new Error('Loading chunk 42 failed.'), { name: 'ChunkLoadError' })),
+    true
+  );
+  assert.equal(isChunkLoadError(new Error('Normal validation error')), false);
+
+  let transientCalls = 0;
+  const recovered = await loadWithRetry(
+    async () => {
+      transientCalls += 1;
+      if (transientCalls === 1) {
+        throw new Error('Network hiccup');
+      }
+      return 'ok';
+    },
+    { retryDelayMs: 0 }
+  );
+  assert.equal(recovered, 'ok');
+  assert.equal(transientCalls, 2);
+
+  const mem = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+  };
+
+  assert.equal(canAttemptChunkReload(storage, 100_000), true);
+  let reloadedCount = 0;
+  const mod = await loadWithRetry(
+    async () => {
+      throw new TypeError('Failed to fetch dynamically imported module: /assets/AdminArticleEditor-old.js');
+    },
+    {
+      retryDelayMs: 0,
+      storage,
+      nowMs: () => 100_000,
+      onChunkReload: () => {
+        reloadedCount += 1;
+      },
+    }
+  ).catch(() => 'reloaded-fallback');
+  assert.equal(mod, 'reloaded-fallback');
+  assert.equal(reloadedCount, 1);
+  assert.equal(canAttemptChunkReload(storage, 105_000), false);
+  assert.equal(canAttemptChunkReload(storage, 120_000), true);
+
+  markChunkReloadAttempt(storage, 200_000);
+  await assert.rejects(
+    loadWithRetry(
+      async () => {
+        throw new TypeError('Failed to fetch dynamically imported module: /assets/AdminArticleEditor-old.js');
+      },
+      {
+        retryDelayMs: 0,
+        storage,
+        nowMs: () => 205_000,
+        onChunkReload: () => {
+          reloadedCount += 1;
+        },
+      }
+    ),
+    /Failed to fetch dynamically imported module/
+  );
+  assert.equal(reloadedCount, 1);
 });
 
 

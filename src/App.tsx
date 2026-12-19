@@ -2,6 +2,7 @@ import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { HomePage } from './components/public/HomePage';
 import { PublicLayout } from './components/public/PublicLayout';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
+import { lazyWithRetry } from './lib/lazyWithRetry';
 import { AppLink, RouterProvider, useRouter } from './lib/router';
 import {
   DEFAULT_SITE_SETTING,
@@ -22,26 +23,26 @@ import type {
   Tag,
 } from './types/editorial';
 
-const AdminRouter = React.lazy(() => import('./components/admin/AdminRouter'));
-const ArticleDetailPage = React.lazy(() =>
+const AdminRouter = lazyWithRetry(() => import('./components/admin/AdminRouter'));
+const ArticleDetailPage = lazyWithRetry(() =>
   import('./components/public/ArticleDetailPage').then((m) => ({ default: m.ArticleDetailPage }))
 );
-const SocialListPage = React.lazy(() =>
+const SocialListPage = lazyWithRetry(() =>
   import('./components/public/SocialPages').then((m) => ({ default: m.SocialListPage }))
 );
-const SocialDetailPage = React.lazy(() =>
+const SocialDetailPage = lazyWithRetry(() =>
   import('./components/public/SocialPages').then((m) => ({ default: m.SocialDetailPage }))
 );
-const StaticContentPage = React.lazy(() =>
+const StaticContentPage = lazyWithRetry(() =>
   import('./components/public/StaticAndContactPages').then((m) => ({ default: m.StaticContentPage }))
 );
-const ContactPage = React.lazy(() =>
+const ContactPage = lazyWithRetry(() =>
   import('./components/public/StaticAndContactPages').then((m) => ({ default: m.ContactPage }))
 );
-const TaxonomyArchivePage = React.lazy(() =>
+const TaxonomyArchivePage = lazyWithRetry(() =>
   import('./components/public/TaxonomyPages').then((m) => ({ default: m.TaxonomyArchivePage }))
 );
-const SearchPage = React.lazy(() =>
+const SearchPage = lazyWithRetry(() =>
   import('./components/public/TaxonomyPages').then((m) => ({ default: m.SearchPage }))
 );
 

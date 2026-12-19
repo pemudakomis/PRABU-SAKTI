@@ -3,7 +3,7 @@ import {
   MAX_ARTICLE_TAGS,
   canToggleArticleTag,
   getSeoLengthTone,
-} from '../../lib/editorial';
+} from '../../lib/editorialLite';
 import type {
   ArticleStatus,
   Author,
