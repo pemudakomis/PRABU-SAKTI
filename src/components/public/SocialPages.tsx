@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, FileText, HeartHandshake, MapPin, ShieldCheck } from 'lucide-react';
 import { formatWibDate, sanitizeArticleHtmlClient } from '../../lib/editorialLite';
 import { AppLink } from '../../lib/router';
@@ -211,6 +211,8 @@ export function SocialDetailPage({
 }) {
   const [activity, setActivity] = useState<SocialActivity | null>(null);
   const [loading, setLoading] = useState(true);
+  const allActivitiesRef = useRef(allActivities);
+  allActivitiesRef.current = allActivities;
 
   useEffect(() => {
     let active = true;
@@ -223,13 +225,13 @@ export function SocialDetailPage({
       })
       .catch(() => {
         if (!active) return;
-        setActivity(allActivities.find((a) => a.slug === slug) ?? null);
+        setActivity(allActivitiesRef.current.find((a) => a.slug === slug) ?? null);
         setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [slug, allActivities]);
+  }, [slug]);
 
   useDocumentSeo({
     title: activity

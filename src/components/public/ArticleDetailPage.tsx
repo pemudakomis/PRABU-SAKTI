@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Share2 } from 'lucide-react';
 import {
   formatWibDate,
@@ -29,6 +29,9 @@ export function ArticleDetailPage({
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
 
+  const allPublishedRef = useRef(allPublished);
+  allPublishedRef.current = allPublished;
+
   const previewArticle = useMemo(
     () => allPublished.find((a) => a.slug === slug) ?? null,
     [allPublished, slug]
@@ -36,6 +39,7 @@ export function ArticleDetailPage({
 
   useEffect(() => {
     let active = true;
+    let viewTimer: ReturnType<typeof setTimeout> | undefined;
     setArticle(null);
     setLoading(true);
     fetchPublicArticleBySlug(slug)
@@ -49,7 +53,7 @@ export function ArticleDetailPage({
         setLoading(false);
         if (res.article) {
           const articleId = res.article.id;
-          setTimeout(() => {
+          viewTimer = setTimeout(() => {
             if (active) {
               void recordPublicArticleView(articleId);
             }
@@ -58,14 +62,17 @@ export function ArticleDetailPage({
       })
       .catch(() => {
         if (!active) return;
-        const fallback = allPublished.find((a) => a.slug === slug) ?? null;
+        const fallback = allPublishedRef.current.find((a) => a.slug === slug) ?? null;
         setArticle(fallback);
         setLoading(false);
       });
     return () => {
       active = false;
+      if (viewTimer !== undefined) {
+        clearTimeout(viewTimer);
+      }
     };
-  }, [slug, allPublished, navigate]);
+  }, [slug, navigate]);
 
   const activeArticle = article ?? (loading ? previewArticle : null);
   const origin = getSiteOrigin();

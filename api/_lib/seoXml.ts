@@ -1,4 +1,9 @@
-import { fetchPublicFirestoreCollection, type FirestoreFieldVal } from './firebaseRest.js';
+import {
+  fetchPublicFirestoreCollection,
+  getOptionalServiceAccountAccessToken,
+  queryFirestorePublicStrict,
+  type FirestoreFieldVal,
+} from './firebaseRest.js';
 import { escapeXml } from './httpSecurity.js';
 
 export const SERVER_OFFICIAL_LOGO_PATH = '/assets/prabu-logo-192.png';
@@ -329,7 +334,70 @@ export async function generateSitemapXml(origin: string): Promise<string> {
   });
 }
 
+const XML_FEED_CACHE_TTL_MS = 60_000;
+const xmlFeedCache = new Map<string, { expiresAt: number; body: string }>();
+const inflightXmlFeeds = new Map<string, Promise<string>>();
+
+async function withXmlCache(key: string, builder: () => Promise<string>): Promise<string> {
+  const now = Date.now();
+  const cached = xmlFeedCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return cached.body;
+  }
+  const pending = inflightXmlFeeds.get(key);
+  if (pending) {
+    return pending;
+  }
+  const work = builder().then((body) => {
+    xmlFeedCache.set(key, { expiresAt: Date.now() + XML_FEED_CACHE_TTL_MS, body });
+    return body;
+  });
+  inflightXmlFeeds.set(key, work);
+  try {
+    return await work;
+  } finally {
+    if (inflightXmlFeeds.get(key) === work) {
+      inflightXmlFeeds.delete(key);
+    }
+  }
+}
+
 export async function generateNewsSitemapXml(origin: string): Promise<string> {
+  const saToken = await getOptionalServiceAccountAccessToken();
+  const indexed = await queryFirestorePublicStrict(
+    {
+      from: [{ collectionId: 'articles' }],
+      select: {
+        fields: NEWS_SITEMAP_ARTICLE_FIELDS.map((fieldPath) => ({ fieldPath })),
+      },
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'status' },
+          op: 'EQUAL',
+          value: { stringValue: 'PUBLISHED' },
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'publishedAt' }, direction: 'DESCENDING' }],
+      limit: 200,
+    },
+    5000,
+    saToken
+  );
+
+  if (indexed.ok) {
+    return buildNewsSitemapXml(
+      origin,
+      indexed.docs.map(({ data }) => ({
+        slug: typeof data.slug === 'string' ? data.slug : '',
+        title: typeof data.title === 'string' ? data.title : '',
+        status: typeof data.status === 'string' ? data.status : undefined,
+        deletedAt: typeof data.deletedAt === 'string' ? data.deletedAt : undefined,
+        isSample: data.isSample === true,
+        publishedAt: typeof data.publishedAt === 'string' ? data.publishedAt : undefined,
+      }))
+    );
+  }
+
   const articles = await fetchPublicFirestoreCollection('articles', {
     selectFields: NEWS_SITEMAP_ARTICLE_FIELDS,
     strict: true,
@@ -348,6 +416,43 @@ export async function generateNewsSitemapXml(origin: string): Promise<string> {
 }
 
 export async function generateRssFeedXml(origin: string): Promise<string> {
+  const saToken = await getOptionalServiceAccountAccessToken();
+  const indexed = await queryFirestorePublicStrict(
+    {
+      from: [{ collectionId: 'articles' }],
+      select: {
+        fields: RSS_FEED_ARTICLE_FIELDS.map((fieldPath) => ({ fieldPath })),
+      },
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'status' },
+          op: 'EQUAL',
+          value: { stringValue: 'PUBLISHED' },
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'publishedAt' }, direction: 'DESCENDING' }],
+      limit: 40,
+    },
+    5000,
+    saToken
+  );
+
+  if (indexed.ok) {
+    return buildRssFeedXml(
+      origin,
+      indexed.docs.map(({ data }) => ({
+        slug: typeof data.slug === 'string' ? data.slug : '',
+        title: typeof data.title === 'string' ? data.title : '',
+        excerpt: typeof data.excerpt === 'string' ? data.excerpt : '',
+        status: typeof data.status === 'string' ? data.status : undefined,
+        deletedAt: typeof data.deletedAt === 'string' ? data.deletedAt : undefined,
+        isSample: data.isSample === true,
+        publishedAt: typeof data.publishedAt === 'string' ? data.publishedAt : undefined,
+        createdAt: typeof data.createdAt === 'string' ? data.createdAt : undefined,
+      }))
+    );
+  }
+
   const articles = await fetchPublicFirestoreCollection('articles', {
     selectFields: RSS_FEED_ARTICLE_FIELDS,
     strict: true,
@@ -383,18 +488,20 @@ export async function resolveXmlFeedHttpResponse(
 ): Promise<XmlSeoHttpResponse> {
   const contentType = kind === 'feed' ? 'application/rss+xml' : 'application/xml';
   try {
-    const fn =
-      generators?.[kind] ??
-      (kind === 'sitemap'
-        ? generateSitemapXml
-        : kind === 'news-sitemap'
-          ? generateNewsSitemapXml
-          : generateRssFeedXml);
-    const body = await fn(origin);
+    const customFn = generators?.[kind];
+    const body = customFn
+      ? await customFn(origin)
+      : await withXmlCache(`${kind}:${origin.replace(/\/$/, '')}`, () =>
+          kind === 'sitemap'
+            ? generateSitemapXml(origin)
+            : kind === 'news-sitemap'
+              ? generateNewsSitemapXml(origin)
+              : generateRssFeedXml(origin)
+        );
     return {
       status: 200,
       contentType,
-      cacheControl: 'public, s-maxage=300, stale-while-revalidate=600',
+      cacheControl: 'public, s-maxage=600, stale-while-revalidate=1200',
       body,
     };
   } catch {

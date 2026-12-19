@@ -38,7 +38,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 404,
-      cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+      cacheControl: 'public, s-maxage=120, stale-while-revalidate=300',
       meta: buildNotFoundSeoMeta(cleanOrigin, BOOTSTRAP_DEFAULT_SITE_SETTING.siteName),
     };
   }
@@ -47,7 +47,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+      cacheControl: 'public, s-maxage=120, stale-while-revalidate=300',
       meta: {
         title: `Pencarian Berita — ${BOOTSTRAP_DEFAULT_SITE_SETTING.siteName}`,
         description: 'Telusuri arsip berita dan publikasi kegiatan sosial PRABU SAKTI.',
@@ -76,7 +76,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
       meta: {
         title: `${siteSummary.siteName} — Portal Berita & Aksi Sosial`,
         description: siteSummary.description,
@@ -114,7 +114,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
       meta: {
         title: `PRABU SAKTI PEDULI — Publikasi Aksi Sosial | ${siteSummary.siteName}`,
         description:
@@ -143,7 +143,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=300, stale-while-revalidate=900',
       meta: {
         title: `Kontak & Hak Jawab — ${siteSummary.siteName}`,
         description: 'Hubungi redaksi PRABU SAKTI untuk pengiriman informasi, hak jawab, atau kolaborasi aksi sosial.',
@@ -173,7 +173,7 @@ export async function resolvePublicPageSeo(
       return {
         kind: 'html',
         status: 404,
-        cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+        cacheControl: 'public, s-maxage=120, stale-while-revalidate=300',
         meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
       };
     }
@@ -182,6 +182,11 @@ export async function resolvePublicPageSeo(
       : await queryFirestorePublicStrict(
           {
             from: [{ collectionId: 'contentPages' }],
+            select: {
+              fields: ['title', 'subtitle', 'seoTitle', 'seoDescription'].map((fieldPath) => ({
+                fieldPath,
+              })),
+            },
             where: {
               fieldFilter: {
                 field: { fieldPath: 'slug' },
@@ -204,7 +209,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=300, stale-while-revalidate=900',
       meta: {
         title: pageTitle,
         description: pageDesc,
@@ -248,6 +253,25 @@ export async function resolvePublicPageSeo(
       : await queryFirestorePublicStrict(
           {
             from: [{ collectionId: 'articles' }],
+            select: {
+              fields: [
+                'title',
+                'slug',
+                'excerpt',
+                'seoTitle',
+                'seoDescription',
+                'ogImageUrl',
+                'featuredImageUrl',
+                'categoryName',
+                'categorySlug',
+                'authorName',
+                'authorSlug',
+                'publishedAt',
+                'createdAt',
+                'updatedAt',
+                'deletedAt',
+              ].map((fieldPath) => ({ fieldPath })),
+            },
             where: {
               compositeFilter: {
                 op: 'AND',
@@ -332,7 +356,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
       meta: {
         title,
         description,
@@ -398,6 +422,16 @@ export async function resolvePublicPageSeo(
       : await queryFirestorePublicStrict(
           {
             from: [{ collectionId: 'socialActivities' }],
+            select: {
+              fields: [
+                'title',
+                'slug',
+                'reportSummary',
+                'region',
+                'coverImageUrl',
+                'deletedAt',
+              ].map((fieldPath) => ({ fieldPath })),
+            },
             where: {
               compositeFilter: {
                 op: 'AND',
@@ -472,7 +506,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
       meta: {
         title: `${rawTitle} — PRABU SAKTI PEDULI`,
         description,
@@ -507,6 +541,13 @@ export async function resolvePublicPageSeo(
       : await queryFirestorePublicStrict(
           {
             from: [{ collectionId }],
+            select: {
+              fields: (
+                kind === 'author'
+                  ? ['name', 'bio', 'roleTitle']
+                  : ['name', 'description']
+              ).map((fieldPath) => ({ fieldPath })),
+            },
             where: {
               fieldFilter: {
                 field: { fieldPath: 'slug' },
@@ -591,7 +632,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=30, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
       meta: {
         title: `${label} — ${siteSummary.siteName}`,
         description,

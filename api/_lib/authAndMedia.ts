@@ -79,6 +79,8 @@ export function getAuthSetupStatus(): {
   };
 }
 
+let cachedBootstrapClaimed: { value: boolean; expiresAt: number } | null = null;
+
 export async function getAuthSetupStatusServer(): Promise<{
   ok: true;
   setupCodeRequired: boolean;
@@ -88,6 +90,11 @@ export async function getAuthSetupStatusServer(): Promise<{
 }> {
   const base = getAuthSetupStatus();
   const cloudinarySigned = Boolean(getCloudinaryServerConfig());
+  const now = Date.now();
+  if (cachedBootstrapClaimed && (cachedBootstrapClaimed.value || cachedBootstrapClaimed.expiresAt > now)) {
+    return { ...base, bootstrapClaimed: cachedBootstrapClaimed.value, cloudinarySigned };
+  }
+
   const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
   const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
 
@@ -105,6 +112,10 @@ export async function getAuthSetupStatusServer(): Promise<{
       if (res.ok) {
         const doc = (await res.json()) as FirestoreDocRecord;
         bootstrapClaimed = doc.fields?.claimed?.booleanValue === true;
+        cachedBootstrapClaimed = {
+          value: bootstrapClaimed,
+          expiresAt: bootstrapClaimed ? Number.MAX_SAFE_INTEGER : now + 15_000,
+        };
         return { ...base, bootstrapClaimed, cloudinarySigned };
       }
     }
@@ -119,6 +130,10 @@ export async function getAuthSetupStatusServer(): Promise<{
       const pubDoc = (await pubRes.json()) as FirestoreDocRecord;
       bootstrapClaimed = pubDoc.fields?.claimed?.booleanValue === true;
     }
+    cachedBootstrapClaimed = {
+      value: bootstrapClaimed,
+      expiresAt: bootstrapClaimed ? Number.MAX_SAFE_INTEGER : now + 15_000,
+    };
   } catch {
     bootstrapClaimed = false;
   }

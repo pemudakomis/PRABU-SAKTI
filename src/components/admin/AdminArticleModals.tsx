@@ -111,11 +111,13 @@ export function ArticleRevisionsModal({
   open,
   onClose,
   revisions,
+  loading = false,
   onRestore,
 }: {
   open: boolean;
   onClose: () => void;
   revisions: ArticleRevision[];
+  loading?: boolean;
   onRestore: (revision: ArticleRevision) => void;
 }) {
   return (
@@ -138,26 +140,34 @@ export function ArticleRevisionsModal({
           Tutup
         </button>
       </div>
-      <div className="divide-y divide-slate-200">
-        {revisions.map((rev) => (
-          <div key={rev.id} className="py-3 flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-semibold text-[#172033]">{rev.title}</p>
-              <p className="text-xs text-[#475569] font-mono-tabular">
-                {rev.editorName} · {formatWibDate(rev.createdAt, { includeTime: true })}
-              </p>
+      {loading ? (
+        <p className="py-6 text-center text-xs text-[#475569]">Memuat riwayat revisi...</p>
+      ) : revisions.length === 0 ? (
+        <p className="py-6 text-center text-xs text-[#475569]">
+          Belum ada riwayat revisi untuk artikel ini.
+        </p>
+      ) : (
+        <div className="divide-y divide-slate-200">
+          {revisions.map((rev) => (
+            <div key={rev.id} className="py-3 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-[#172033]">{rev.title}</p>
+                <p className="text-xs text-[#475569] font-mono-tabular">
+                  {rev.editorName} · {formatWibDate(rev.createdAt, { includeTime: true })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRestore(rev)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 border border-[#081B3A] text-xs font-semibold text-[#081B3A] rounded hover:bg-slate-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Pulihkan</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onRestore(rev)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 border border-[#081B3A] text-xs font-semibold text-[#081B3A] rounded hover:bg-slate-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Pulihkan</span>
-            </button>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </AccessibleModal>
   );
 }
@@ -166,6 +176,7 @@ export function ArticleMediaPickerModal({
   open,
   onClose,
   mediaList,
+  loading = false,
   pickerMode,
   inlineUrlInput,
   inlineAltInput,
@@ -178,6 +189,7 @@ export function ArticleMediaPickerModal({
   open: boolean;
   onClose: () => void;
   mediaList: MediaItem[];
+  loading?: boolean;
   pickerMode: 'inline' | 'featured' | 'og';
   inlineUrlInput: string;
   inlineAltInput: string;
@@ -249,7 +261,9 @@ export function ArticleMediaPickerModal({
           </button>
         </div>
       )}
-      {mediaList.filter((m) => m.mimeType !== 'application/pdf').length === 0 ? (
+      {loading ? (
+        <p className="py-6 text-center text-xs text-[#475569]">Memuat daftar Media Library...</p>
+      ) : mediaList.filter((m) => m.mimeType !== 'application/pdf').length === 0 ? (
         <p className="py-6 text-center text-xs text-[#475569]">
           Belum ada gambar di Media Library. Unggah gambar melalui menu Media Library atau gunakan URL gambar di atas.
         </p>

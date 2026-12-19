@@ -88,7 +88,9 @@ export const BOOTSTRAP_DEFAULT_CATEGORIES = [
   updatedAt: '2026-12-05T02:00:00.000Z',
 }));
 
+const BOOTSTRAP_CACHE_TTL_MS = 60_000;
 let cachedBootstrap: { expiresAt: number; payload: Record<string, unknown> } | null = null;
+let inflightBootstrap: Promise<Record<string, unknown>> | null = null;
 
 export function invalidatePublicBootstrapCache(): void {
   cachedBootstrap = null;
@@ -101,8 +103,13 @@ export async function generatePublicBootstrapData(options?: {
   if (!options?.forceRefresh && cachedBootstrap && cachedBootstrap.expiresAt > now) {
     return cachedBootstrap.payload;
   }
+  if (!options?.forceRefresh && inflightBootstrap) {
+    return inflightBootstrap;
+  }
 
-  const isoNow = new Date().toISOString();
+  const work = (async (): Promise<Record<string, unknown>> => {
+    const startedAt = Date.now();
+    const isoNow = new Date().toISOString();
   const toIsoStr = (v: unknown) => (typeof v === 'string' && v.trim() ? v : isoNow);
   const toNullableIsoStr = (v: unknown) => (typeof v === 'string' && v ? v : null);
   const saToken = await getOptionalServiceAccountAccessToken();
@@ -319,6 +326,18 @@ export async function generatePublicBootstrapData(options?: {
     isSampleData: articles.some((a) => Boolean(a.isSample)),
   };
 
-  cachedBootstrap = { expiresAt: now + 15_000, payload };
-  return payload;
+    cachedBootstrap = { expiresAt: Date.now() + BOOTSTRAP_CACHE_TTL_MS, payload };
+    return payload;
+  })();
+
+  if (!options?.forceRefresh) {
+    inflightBootstrap = work;
+  }
+  try {
+    return await work;
+  } finally {
+    if (inflightBootstrap === work) {
+      inflightBootstrap = null;
+    }
+  }
 }

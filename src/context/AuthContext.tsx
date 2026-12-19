@@ -92,6 +92,7 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+let bootstrapPublicEnsured = false;
 
 async function resolveUserStaffRole(uid: string): Promise<StaffRole | null> {
   const bootstrapSnap = await getDoc(doc(db, 'system', 'bootstrap'));
@@ -200,7 +201,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setRole(resolvedRole);
         if (resolvedRole === 'SUPER_ADMIN') {
           setBootstrapClaimed(true);
-          void ensureBootstrapPublicClaimed();
+          if (!bootstrapPublicEnsured) {
+            bootstrapPublicEnsured = true;
+            void ensureBootstrapPublicClaimed();
+          }
         }
       } catch {
         setRole(null);
@@ -306,7 +310,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setRole(resolvedRole);
     if (resolvedRole === 'SUPER_ADMIN') {
       setBootstrapClaimed(true);
-      void ensureBootstrapPublicClaimed();
+      if (!bootstrapPublicEnsured) {
+        bootstrapPublicEnsured = true;
+        void ensureBootstrapPublicClaimed();
+      }
     }
     void syncUserProfileSafe(cred.user);
 

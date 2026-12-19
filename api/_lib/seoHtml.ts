@@ -78,6 +78,7 @@ export async function findActiveRedirectTargetServer(
       body: JSON.stringify({
         structuredQuery: {
           from: [{ collectionId: 'redirects' }],
+          select: { fields: [{ fieldPath: 'toSlug' }] },
           where: {
             compositeFilter: {
               op: 'AND',
@@ -167,6 +168,15 @@ export async function renderSocialMetaHtml(
           },
         });
       }
+      const saToken = await getOptionalServiceAccountAccessToken();
+      const authHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (saToken) authHeaders.Authorization = `Bearer ${saToken}`;
+      const selectFields = (
+        kind === 'social'
+          ? ['title', 'reportSummary', 'coverImageUrl', 'deletedAt']
+          : ['seoTitle', 'title', 'seoDescription', 'excerpt', 'ogImageUrl', 'featuredImageUrl', 'deletedAt']
+      ).map((fieldPath) => ({ fieldPath }));
+
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
       try {
@@ -174,10 +184,11 @@ export async function renderSocialMetaHtml(
           `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents:runQuery`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders,
             body: JSON.stringify({
               structuredQuery: {
                 from: [{ collectionId }],
+                select: { fields: selectFields },
                 where: { compositeFilter: { op: 'AND', filters } },
                 limit: 1,
               },
@@ -196,7 +207,8 @@ export async function renderSocialMetaHtml(
     try {
       let fields = await querySingleDoc(cleanSlug);
       if ((!fields || fields.deletedAt?.timestampValue) && kind === 'article') {
-        const redirectTarget = await findActiveRedirectTargetServer(cleanSlug);
+        const saToken = await getOptionalServiceAccountAccessToken();
+        const redirectTarget = await findActiveRedirectTargetServer(cleanSlug, saToken);
         if (redirectTarget) {
           const redirectedFields = await querySingleDoc(redirectTarget);
           if (redirectedFields && !redirectedFields.deletedAt?.timestampValue) {
@@ -374,12 +386,18 @@ export function injectSeoIntoHtml(
   return `${headLines.join('\n')}\n${nextHtml}`;
 }
 
+const SITE_META_CACHE_TTL_MS = 300_000;
 let cachedSiteMetaSummary: {
   expiresAt: number;
   siteName: string;
   tagline: string;
   description: string;
 } | null = null;
+let inflightSiteMetaSummary: Promise<{
+  siteName: string;
+  tagline: string;
+  description: string;
+}> | null = null;
 
 export async function getSiteMetaSummaryServer(saToken?: string | null): Promise<{
   siteName: string;
@@ -390,22 +408,43 @@ export async function getSiteMetaSummaryServer(saToken?: string | null): Promise
   if (cachedSiteMetaSummary && cachedSiteMetaSummary.expiresAt > now) {
     return cachedSiteMetaSummary;
   }
-  const res = await queryFirestorePublicStrict(
-    { from: [{ collectionId: 'siteSettings' }], limit: 5 },
-    2500,
-    saToken
-  );
-  const match = res.ok
-    ? res.docs.find((d) => d.id === 'global') ?? res.docs[0]
-    : undefined;
-  const summary = {
-    expiresAt: now + 60_000,
-    siteName: String(match?.data?.siteName ?? BOOTSTRAP_DEFAULT_SITE_SETTING.siteName),
-    tagline: String(match?.data?.tagline ?? BOOTSTRAP_DEFAULT_SITE_SETTING.tagline),
-    description: String(match?.data?.description ?? BOOTSTRAP_DEFAULT_SITE_SETTING.description),
-  };
-  cachedSiteMetaSummary = summary;
-  return summary;
+  if (inflightSiteMetaSummary) {
+    return inflightSiteMetaSummary;
+  }
+
+  const work = (async () => {
+    const res = await queryFirestorePublicStrict(
+      {
+        from: [{ collectionId: 'siteSettings' }],
+        select: {
+          fields: ['siteName', 'tagline', 'description'].map((fieldPath) => ({ fieldPath })),
+        },
+        limit: 5,
+      },
+      2500,
+      saToken
+    );
+    const match = res.ok
+      ? res.docs.find((d) => d.id === 'global') ?? res.docs[0]
+      : undefined;
+    const summary = {
+      expiresAt: Date.now() + SITE_META_CACHE_TTL_MS,
+      siteName: String(match?.data?.siteName ?? BOOTSTRAP_DEFAULT_SITE_SETTING.siteName),
+      tagline: String(match?.data?.tagline ?? BOOTSTRAP_DEFAULT_SITE_SETTING.tagline),
+      description: String(match?.data?.description ?? BOOTSTRAP_DEFAULT_SITE_SETTING.description),
+    };
+    cachedSiteMetaSummary = summary;
+    return summary;
+  })();
+
+  inflightSiteMetaSummary = work;
+  try {
+    return await work;
+  } finally {
+    if (inflightSiteMetaSummary === work) {
+      inflightSiteMetaSummary = null;
+    }
+  }
 }
 
 export function buildNotFoundSeoMeta(cleanOrigin: string, siteName: string): SeoPageMetadata {

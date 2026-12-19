@@ -126,6 +126,26 @@ export async function fetchAdminArticles(role: StaffRole, uid: string): Promise<
   }
 }
 
+export async function fetchAdminArticleById(
+  articleId: string,
+  role: StaffRole,
+  uid: string
+): Promise<Article | null> {
+  if (!articleId) return null;
+  try {
+    const snap = await getDoc(doc(db, 'articles', articleId));
+    if (!snap.exists()) return null;
+    const mapped = mapArticle(snap.data(), snap.id);
+    if (mapped.deletedAt) return null;
+    if (role === 'AUTHOR' && mapped.authorUid && mapped.authorUid !== uid) {
+      return null;
+    }
+    return mapped;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `articles/${articleId}`);
+  }
+}
+
 export async function resolveRedirectSlug(slug: string): Promise<string | null> {
   try {
     const snap = await getDocs(
@@ -344,20 +364,6 @@ export async function saveArticle(params: {
       ? Timestamp.fromDate(new Date(params.input.scheduledAt))
       : null;
 
-  let existingRedirects: Array<{ fromSlug: string; toSlug: string; active: boolean }> = [];
-  if (params.articleId) {
-    try {
-      const existingRedirectsSnap = await getDocs(query(collection(db, 'redirects'), limit(200)));
-      existingRedirects = existingRedirectsSnap.docs.map((d) => ({
-        fromSlug: String(d.data().fromSlug ?? ''),
-        toSlug: String(d.data().toSlug ?? ''),
-        active: Boolean(d.data().active),
-      }));
-    } catch {
-      existingRedirects = [];
-    }
-  }
-
   let op = 'init';
   let prevPublishedSlug: string | null = null;
   try {
@@ -458,19 +464,35 @@ export async function saveArticle(params: {
     handleFirestoreError(new Error(`${rawMsg} ${diag}`), OperationType.WRITE, `articles/${id}`);
   }
 
-  if (prevPublishedSlug && !detectRedirectLoop(existingRedirects, prevPublishedSlug, cleanSlug)) {
-    const redirId = `red-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  if (prevPublishedSlug) {
+    let existingRedirects: Array<{ fromSlug: string; toSlug: string; active: boolean }> = [];
     try {
-      await setDoc(doc(db, 'redirects', redirId), {
-        id: redirId,
-        fromSlug: prevPublishedSlug,
-        toSlug: cleanSlug,
-        statusCode: 301,
-        active: true,
-        createdAt: serverTimestamp(),
-      });
-    } catch (redirError) {
-      console.warn(`Redirect rule write skipped (${redirId}):`, redirError);
+      const existingRedirectsSnap = await getDocs(
+        query(collection(db, 'redirects'), where('active', '==', true), limit(200))
+      );
+      existingRedirects = existingRedirectsSnap.docs.map((d) => ({
+        fromSlug: String(d.data().fromSlug ?? ''),
+        toSlug: String(d.data().toSlug ?? ''),
+        active: Boolean(d.data().active),
+      }));
+    } catch {
+      existingRedirects = [];
+    }
+
+    if (!detectRedirectLoop(existingRedirects, prevPublishedSlug, cleanSlug)) {
+      const redirId = `red-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      try {
+        await setDoc(doc(db, 'redirects', redirId), {
+          id: redirId,
+          fromSlug: prevPublishedSlug,
+          toSlug: cleanSlug,
+          statusCode: 301,
+          active: true,
+          createdAt: serverTimestamp(),
+        });
+      } catch (redirError) {
+        console.warn(`Redirect rule write skipped (${redirId}):`, redirError);
+      }
     }
   }
 

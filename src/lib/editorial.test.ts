@@ -421,7 +421,7 @@ test('fetchPublicFirestoreCollection sends select projection and resolveXmlFeedH
   });
   assert.equal(okRes.status, 200);
   assert.equal(okRes.contentType, 'application/xml');
-  assert.equal(okRes.cacheControl, 'public, s-maxage=300, stale-while-revalidate=600');
+  assert.equal(okRes.cacheControl, 'public, s-maxage=600, stale-while-revalidate=1200');
 
   const errRes = await resolveXmlFeedHttpResponse('feed', 'https://prabusakti.id', {
     feed: async () => {
@@ -936,9 +936,22 @@ test('injectSeoIntoHtml replaces baseline head tags, escapes JSON-LD, and inject
   assert.equal(notFoundSeo.status, 404);
   assert.equal(notFoundSeo.meta.noindex, true);
 
+  assert.equal(homeSeo.cacheControl, 'public, s-maxage=120, stale-while-revalidate=600');
+  assert.equal(searchSeo.cacheControl, 'public, s-maxage=120, stale-while-revalidate=300');
+  assert.equal(notFoundSeo.cacheControl, 'public, s-maxage=120, stale-while-revalidate=300');
+
   const notFoundHtml = injectSeoIntoHtml(sampleHtml, notFoundSeo.meta);
   assert.equal(notFoundHtml.includes('content="noindex, nofollow"'), true);
   assert.equal(notFoundHtml.includes('application/ld+json'), false);
+
+  const staticSeo = await resolvePublicPageSeo('https://prabusakti.vercel.app', {
+    kind: 'static',
+    slug: 'tentang-kami',
+    skipRemoteLookup: true,
+  });
+  assert.equal(staticSeo.kind, 'html');
+  assert.equal(staticSeo.status, 200);
+  assert.equal(staticSeo.cacheControl, 'public, s-maxage=300, stale-while-revalidate=900');
 });
 
 test('checkServerHealth supports shallow checks and reports 200 or 503 for deep Firestore probe', async () => {

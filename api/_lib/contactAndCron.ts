@@ -77,7 +77,7 @@ export async function processContactSubmission(
     try {
       const sa = JSON.parse(rawSa) as ServiceAccountJson;
       if (sa.client_email && sa.private_key) {
-        const accessToken = await getGoogleAccessToken(sa);
+        const accessToken = (await getOptionalServiceAccountAccessToken()) ?? (await getGoogleAccessToken(sa));
         const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
         const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
         const msgId = `msg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
@@ -214,7 +214,8 @@ export async function executeScheduledPublishing(
   }
 
   try {
-    const accessToken = await getGoogleAccessToken(serviceAccount);
+    const accessToken =
+      (await getOptionalServiceAccountAccessToken()) ?? (await getGoogleAccessToken(serviceAccount));
     const { projectId, firestoreDatabaseId } = loadFirebaseTarget();
     const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
 
@@ -226,6 +227,11 @@ export async function executeScheduledPublishing(
     for (let page = 0; page < maxPages; page++) {
       const structuredQuery: Record<string, unknown> = {
         from: [{ collectionId: 'articles' }],
+        select: {
+          fields: ['status', 'scheduledAt', 'deletedAt', 'publishedAt', 'title'].map(
+            (fieldPath) => ({ fieldPath })
+          ),
+        },
         where: {
           fieldFilter: {
             field: { fieldPath: 'status' },
@@ -402,7 +408,7 @@ export async function recordArticleViewServer(
       const artController = new AbortController();
       const artTimer = setTimeout(() => artController.abort(), 3500);
       const artRes = await fetch(
-        `https://firestore.googleapis.com/v1/${baseDocsPath}/articles/${encodeURIComponent(articleId)}`,
+        `https://firestore.googleapis.com/v1/${baseDocsPath}/articles/${encodeURIComponent(articleId)}?mask.fieldPaths=status&mask.fieldPaths=deletedAt`,
         { headers: authHeaders, signal: artController.signal }
       );
       clearTimeout(artTimer);
@@ -447,7 +453,7 @@ export async function recordArticleViewServer(
           ],
         }),
       });
-      if (commitRes.ok) invalidatePublicBootstrapCache();
+      // Do NOT invalidate public bootstrap cache on every page view; view counts refresh naturally on TTL.
       return { status: 200, body: { ok: true, recorded: commitRes.ok } };
     }
 
@@ -479,7 +485,6 @@ export async function recordArticleViewServer(
           ],
         }),
       });
-      if (commitRes.ok) invalidatePublicBootstrapCache();
       return { status: 200, body: { ok: true, recorded: commitRes.ok } };
     }
   } catch {

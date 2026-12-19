@@ -309,17 +309,20 @@ export async function fetchPublicPublishedArticles(): Promise<{
 
 export async function fetchPublicArticleViewTotals(): Promise<Map<string, number>> {
   const totals = new Map<string, number>();
+  const select = { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] };
   try {
     let docs: Array<{ id: string; data: Record<string, unknown> }>;
     try {
       docs = await runPublicQuery({
         from: [{ collectionId: 'articleViewDaily' }],
+        select,
         orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
         limit: 500,
       });
     } catch {
       docs = await runPublicQuery({
         from: [{ collectionId: 'articleViewDaily' }],
+        select,
         limit: 500,
       });
     }
@@ -384,53 +387,72 @@ declare global {
   }
 }
 
+let inflightPublicBootstrap: Promise<PublicBootstrapPayload> | null = null;
+
 export async function fetchPublicBootstrap(options?: {
   bypassBootstrap?: boolean;
 }): Promise<PublicBootstrapPayload> {
-  if (!options?.bypassBootstrap && typeof window !== 'undefined') {
-    const preflight = window.__PRABU_BOOT__;
-    if (preflight) {
-      window.__PRABU_BOOT__ = undefined;
-      try {
-        const booted = await preflight;
-        if (booted && booted.ok && Array.isArray(booted.articles)) {
-          return booted;
-        }
-      } catch {
-        // Fall through to endpoint or Firestore
-      }
-    }
-
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch('/api/seo?type=bootstrap', { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const payload = (await res.json()) as PublicBootstrapPayload;
-        if (payload && payload.ok && Array.isArray(payload.articles)) {
-          return payload;
-        }
-      }
-    } catch {
-      // Fall back to direct Firestore REST queries below
-    }
+  if (!options?.bypassBootstrap && inflightPublicBootstrap) {
+    return inflightPublicBootstrap;
   }
 
-  const [settings, cats, arts, acts, viewMap] = await Promise.all([
-    fetchPublicSiteSettings(),
-    fetchPublicCategories(),
-    fetchPublicPublishedArticles(),
-    fetchPublicSocialActivities(),
-    fetchPublicArticleViewTotals(),
-  ]);
-  return {
-    ok: true,
-    siteSettings: settings,
-    categories: cats.items,
-    articles: arts.items,
-    socialActivities: acts.items,
-    viewTotals: Object.fromEntries(viewMap),
-    isSampleData: arts.isFallback,
-  };
+  const work = (async (): Promise<PublicBootstrapPayload> => {
+    if (!options?.bypassBootstrap && typeof window !== 'undefined') {
+      const preflight = window.__PRABU_BOOT__;
+      if (preflight) {
+        window.__PRABU_BOOT__ = undefined;
+        try {
+          const booted = await preflight;
+          if (booted && booted.ok && Array.isArray(booted.articles)) {
+            return booted;
+          }
+        } catch {
+          // Fall through to endpoint or Firestore
+        }
+      }
+
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch('/api/seo?type=bootstrap', { signal: controller.signal });
+        clearTimeout(timer);
+        if (res.ok) {
+          const payload = (await res.json()) as PublicBootstrapPayload;
+          if (payload && payload.ok && Array.isArray(payload.articles)) {
+            return payload;
+          }
+        }
+      } catch {
+        // Fall back to direct Firestore REST queries below
+      }
+    }
+
+    const [settings, cats, arts, acts, viewMap] = await Promise.all([
+      fetchPublicSiteSettings(),
+      fetchPublicCategories(),
+      fetchPublicPublishedArticles(),
+      fetchPublicSocialActivities(),
+      fetchPublicArticleViewTotals(),
+    ]);
+    return {
+      ok: true,
+      siteSettings: settings,
+      categories: cats.items,
+      articles: arts.items,
+      socialActivities: acts.items,
+      viewTotals: Object.fromEntries(viewMap),
+      isSampleData: arts.isFallback,
+    };
+  })();
+
+  if (!options?.bypassBootstrap) {
+    inflightPublicBootstrap = work;
+  }
+  try {
+    return await work;
+  } finally {
+    if (inflightPublicBootstrap === work) {
+      inflightPublicBootstrap = null;
+    }
+  }
 }

@@ -134,6 +134,8 @@ function AppShell() {
   const [publicError, setPublicError] = useState<boolean>(false);
   const [secondaryLoaded, setSecondaryLoaded] = useState<boolean>(false);
 
+  const publicDataLoadedRef = React.useRef(false);
+  const publicDataDirtyRef = React.useRef(false);
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
 
   const loadPublicData = useCallback(async (options?: { bypassBootstrap?: boolean }) => {
@@ -148,6 +150,8 @@ function AppShell() {
       if (boot.viewTotals) {
         setViewTotals(new Map(Object.entries(boot.viewTotals)));
       }
+      publicDataLoadedRef.current = true;
+      publicDataDirtyRef.current = false;
     } catch {
       setPublicError(true);
     } finally {
@@ -156,8 +160,8 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (!isAdminRoute) {
-      void loadPublicData();
+    if (!isAdminRoute && (!publicDataLoadedRef.current || publicDataDirtyRef.current)) {
+      void loadPublicData(publicDataDirtyRef.current ? { bypassBootstrap: true } : undefined);
     }
   }, [isAdminRoute, loadPublicData]);
 
@@ -209,7 +213,10 @@ function AppShell() {
         <AdminRouter
           onDatabaseMutated={() => {
             setSecondaryLoaded(false);
-            void loadPublicData({ bypassBootstrap: true });
+            publicDataDirtyRef.current = true;
+            void import('./services/publicSecondaryApi').then((api) =>
+              api.invalidatePublicSecondaryCache()
+            );
           }}
         />
       </Suspense>

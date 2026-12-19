@@ -14,7 +14,7 @@ import { useRouter } from '../../lib/router';
 import { articleFormSchema } from '../../lib/validation';
 import {
   checkArticleSlugConflict,
-  fetchAdminArticles,
+  fetchAdminArticleById,
   fetchArticleRevisions,
   fetchAuthors,
   fetchCategories,
@@ -103,6 +103,38 @@ export function AdminArticleEditor({
   const [inlineUrlInput, setInlineUrlInput] = useState('');
   const [inlineAltInput, setInlineAltInput] = useState('');
   const [inlineUrlError, setInlineUrlError] = useState('');
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [revisionsLoading, setRevisionsLoading] = useState(false);
+  const mediaLoadedRef = useRef(false);
+  const revisionsLoadedRef = useRef(false);
+
+  const ensureMediaLoaded = useCallback(async () => {
+    if (mediaLoadedRef.current || mediaLoading) return;
+    setMediaLoading(true);
+    try {
+      const media = await fetchMediaLibrary();
+      setMediaList(media);
+      mediaLoadedRef.current = true;
+    } catch {
+      // Leave mediaLoadedRef false so user can retry on next open
+    } finally {
+      setMediaLoading(false);
+    }
+  }, [mediaLoading]);
+
+  const ensureRevisionsLoaded = useCallback(async () => {
+    if (!articleId || revisionsLoadedRef.current || revisionsLoading) return;
+    setRevisionsLoading(true);
+    try {
+      const revs = await fetchArticleRevisions(articleId);
+      setRevisions(revs);
+      revisionsLoadedRef.current = true;
+    } catch {
+      // Leave revisionsLoadedRef false so user can retry on next open
+    } finally {
+      setRevisionsLoading(false);
+    }
+  }, [articleId, revisionsLoading]);
 
   const markDirty = useCallback((value: boolean = true) => {
     dirtyRef.current = value;
@@ -118,20 +150,19 @@ export function AdminArticleEditor({
     setMetaLoadError('');
     setLoadingMeta(true);
     try {
-      const [cats, tgs, auths, media, arts] = await Promise.all([
+      const [cats, tgs, auths, found] = await Promise.all([
         fetchCategories(),
         fetchTags(),
         fetchAuthors(),
-        fetchMediaLibrary().catch(() => []),
-        articleId ? fetchAdminArticles(role, user.uid) : Promise.resolve([]),
+        articleId ? fetchAdminArticleById(articleId, role, user.uid) : Promise.resolve(null),
       ]);
       setCategories(cats.items);
       setTags(tgs);
       setAuthors(auths);
-      setMediaList(media);
+      revisionsLoadedRef.current = false;
+      setRevisions([]);
 
       if (articleId) {
-        const found = arts.find((a) => a.id === articleId);
         if (!found) {
           setNotFound(true);
           return;
@@ -164,8 +195,6 @@ export function AdminArticleEditor({
         setIsFeatured(found.isFeatured);
         setIsHeadline(found.isHeadline);
         setScheduledAt(toWibDateTimeLocalInput(found.scheduledAt));
-        const revs = await fetchArticleRevisions(found.id);
-        setRevisions(revs);
       } else {
         setTitle('');
         setSlug('');
@@ -416,11 +445,11 @@ export function AdminArticleEditor({
       markDirty(false);
       setSavedNotice('Artikel berhasil disimpan ke Firestore.');
       onDatabaseMutated();
+      revisionsLoadedRef.current = false;
       if (!articleId) {
         navigate(`/admin/edit/${savedId}`, { replace: true, bypassGuard: true });
       } else {
-        const revs = await fetchArticleRevisions(savedId);
-        setRevisions(revs);
+        setRevisions([]);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan artikel.');
@@ -545,14 +574,17 @@ export function AdminArticleEditor({
             <Eye className="h-3.5 w-3.5" />
             <span>Pratinjau</span>
           </button>
-          {revisions.length > 0 && (
+          {Boolean(articleId) && (
             <button
               type="button"
-              onClick={() => setRevisionsOpen(true)}
+              onClick={() => {
+                setRevisionsOpen(true);
+                void ensureRevisionsLoaded();
+              }}
               className="px-3 py-1.5 border border-slate-300 text-xs font-semibold rounded inline-flex items-center gap-1.5 hover:bg-slate-50"
             >
               <History className="h-3.5 w-3.5" />
-              <span>Revisi ({revisions.length})</span>
+              <span>{revisionsLoadedRef.current ? `Revisi (${revisions.length})` : 'Revisi'}</span>
             </button>
           )}
           <button
@@ -683,6 +715,7 @@ export function AdminArticleEditor({
                 setInlineAltInput('');
                 setInlineUrlError('');
                 setMediaPickerOpen(true);
+                void ensureMediaLoaded();
               }}
             />
           </div>
@@ -693,7 +726,7 @@ export function AdminArticleEditor({
           categories={categories}
           authors={authors}
           tags={tags}
-          hasMediaLibrary={mediaList.length > 0}
+          hasMediaLibrary={true}
           categoryId={categoryId}
           onChangeCategoryId={(val) => {
             setCategoryId(val);
@@ -793,11 +826,13 @@ export function AdminArticleEditor({
             setInlineInsertHandler(null);
             setMediaTarget('featured');
             setMediaPickerOpen(true);
+            void ensureMediaLoaded();
           }}
           onOpenOgMediaPicker={() => {
             setInlineInsertHandler(null);
             setMediaTarget('og');
             setMediaPickerOpen(true);
+            void ensureMediaLoaded();
           }}
         />
       </div>
@@ -822,6 +857,7 @@ export function AdminArticleEditor({
         open={revisionsOpen}
         onClose={() => setRevisionsOpen(false)}
         revisions={revisions}
+        loading={revisionsLoading}
         onRestore={(rev) => {
           setTitle(rev.title);
           if (rev.excerpt) setExcerpt(rev.excerpt);
@@ -839,6 +875,7 @@ export function AdminArticleEditor({
           setMediaPickerOpen(false);
         }}
         mediaList={mediaList}
+        loading={mediaLoading}
         pickerMode={mediaTarget}
         inlineUrlInput={inlineUrlInput}
         inlineAltInput={inlineAltInput}
