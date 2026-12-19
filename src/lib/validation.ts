@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { validateScheduledPublishAt } from './editorialLite';
+import { isValidCanonicalUrl, validateScheduledPublishAt } from './editorialLite';
 
 export const slugRegex = /^[a-z0-9-]+$/;
 
@@ -73,6 +73,10 @@ export const articleFormSchema = z
       .string()
       .trim()
       .max(500, 'Canonical URL maksimal 500 karakter')
+      .refine(
+        (val) => !val || isValidCanonicalUrl(val),
+        'Canonical URL harus diawali https:// atau http://'
+      )
       .optional(),
     ogImageUrl: imageUrlFieldSchema,
     contentOrigin: z.enum(['NEWSROOM', 'ORGANIZATION', 'PARTNER']),

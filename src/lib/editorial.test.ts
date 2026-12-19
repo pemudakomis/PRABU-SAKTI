@@ -7,6 +7,7 @@ import {
   canToggleArticleTag,
   computeScaledImageDimensions,
   detectRedirectLoop,
+  estimateArticlePayloadBytes,
   estimateDataUrlBytes,
   estimateReadingTimeMinutes,
   extractUsernameDisplay,
@@ -20,18 +21,24 @@ import {
   isManagerPlaceholderText,
   isSafeEditorImageUrl,
   isSafeHttpUrl,
+  isValidCanonicalUrl,
   markArticleViewedToday,
+  MAX_ARTICLE_PAYLOAD_BYTES,
   MAX_ARTICLE_TAGS,
   normalizeSlug,
   optimizeCloudinaryUrl,
+  parseWibDateTimeLocalInput,
   resolveLoginEmail,
   sanitizeArticleHtml,
   selectTickerArticles,
   stripManagerPlaceholderHtml,
+  toWibDateTimeLocalInput,
+  validateArticlePayloadForFirestore,
   validateImageMagicBytes,
   validateScheduledPublishAt,
 } from './editorial';
 import { sanitizeArticleHtmlClient } from './editorialLite';
+import { INITIAL_AUTHORS, INITIAL_CATEGORIES, INITIAL_TAGS } from './seedData';
 import { articleFormSchema, imageUrlFieldSchema } from './validation';
 import {
   isValidGaMeasurementId,
@@ -1090,6 +1097,117 @@ test('lazyWithRetry helpers detect chunk load errors, retry transient failures, 
     /Failed to fetch dynamically imported module/
   );
   assert.equal(reloadedCount, 1);
+});
+
+test('WIB datetime helpers round-trip explicitly as UTC+7 independent of host timezone', () => {
+  assert.equal(toWibDateTimeLocalInput('2026-12-20T02:30:00.000Z'), '2026-12-20T09:30');
+  assert.equal(parseWibDateTimeLocalInput('2026-12-20T09:30'), '2026-12-20T02:30:00.000Z');
+  assert.equal(parseWibDateTimeLocalInput('2026-12-20T02:30:00.000Z'), '2026-12-20T02:30:00.000Z');
+  assert.equal(parseWibDateTimeLocalInput('invalid-date'), null);
+  assert.equal(toWibDateTimeLocalInput(''), '');
+
+  const nowMs = Date.parse('2026-12-20T02:00:00.000Z'); // 09:00 WIB
+  assert.equal(validateScheduledPublishAt('SCHEDULED', '2026-12-20T09:30', nowMs), null);
+  assert.match(
+    validateScheduledPublishAt('SCHEDULED', '2026-12-20T08:59', nowMs) ?? '',
+    /mendatang/
+  );
+});
+
+test('canonical URL validation, all-tag checks, payload byte guard, and fallback seed metadata pass posting preflight', () => {
+  assert.equal(isValidCanonicalUrl(''), true);
+  assert.equal(isValidCanonicalUrl('https://prabusakti.vercel.app/berita/uji-coba'), true);
+  assert.equal(isValidCanonicalUrl('javascript:alert(1)'), false);
+  assert.equal(isValidCanonicalUrl('bukan-url'), false);
+
+  const validCanonical = articleFormSchema.safeParse({
+    title: 'Judul Berita Uji Validasi Lengkap',
+    slug: 'judul-berita-uji-validasi-lengkap',
+    excerpt: 'Ringkasan berita minimal sepuluh karakter untuk uji validasi.',
+    contentHtml: '<p>Paragraf isi berita lengkap yang sudah melewati panjang minimal dua puluh karakter.</p>',
+    categoryId: INITIAL_CATEGORIES[0].id,
+    authorId: INITIAL_AUTHORS[0].id,
+    canonicalUrl: 'javascript:alert(1)',
+    contentOrigin: 'NEWSROOM',
+    status: 'DRAFT',
+    isBreaking: false,
+    isFeatured: false,
+    isHeadline: false,
+  });
+  assert.equal(validCanonical.success, false);
+
+  const seedPayload = {
+    id: 'art-1700000000-abcde',
+    title: 'Judul Berita Uji Validasi Lengkap',
+    slug: 'judul-berita-uji-validasi-lengkap',
+    excerpt: 'Ringkasan berita minimal sepuluh karakter untuk uji validasi.',
+    contentHtml: '<p>Paragraf isi berita lengkap yang sudah melewati panjang minimal dua puluh karakter.</p>',
+    categoryId: INITIAL_CATEGORIES[0].id,
+    categorySlug: INITIAL_CATEGORIES[0].slug,
+    categoryName: INITIAL_CATEGORIES[0].name,
+    tagSlugs: [INITIAL_TAGS[0].slug],
+    tagNames: [INITIAL_TAGS[0].name],
+    authorId: INITIAL_AUTHORS[0].id,
+    authorUid: 'editor-uid-123',
+    authorName: INITIAL_AUTHORS[0].name,
+    authorSlug: INITIAL_AUTHORS[0].slug,
+    readingTimeMinutes: 1,
+  };
+  assert.equal(validateArticlePayloadForFirestore(seedPayload), null);
+
+  assert.match(
+    validateArticlePayloadForFirestore({
+      ...seedPayload,
+      tagSlugs: ['valid-tag', 'x'.repeat(81)],
+      tagNames: ['Valid Tag', 'Invalid Tag'],
+    }) ?? '',
+    /slug tag/i
+  );
+
+  assert.match(
+    validateArticlePayloadForFirestore({
+      ...seedPayload,
+      tagSlugs: ['valid-tag', 'valid-tag-2'],
+      tagNames: ['Valid Tag', 'y'.repeat(81)],
+    }) ?? '',
+    /nama tag/i
+  );
+
+  const bigDataImg = `data:image/webp;base64,${'A'.repeat(190_000)}`;
+  const hugePayload = {
+    ...seedPayload,
+    contentHtml: `<p>${'A'.repeat(195_000)}</p>`,
+    contentJson: 'B'.repeat(245_000),
+    featuredImageUrl: bigDataImg,
+    ogImageUrl: bigDataImg,
+  };
+  assert.ok(estimateArticlePayloadBytes(hugePayload) < MAX_ARTICLE_PAYLOAD_BYTES);
+
+  const overflowPayload = {
+    ...seedPayload,
+    contentHtml: `<p>${'A'.repeat(195_000)}</p>`,
+    contentJson: 'B'.repeat(245_000),
+    featuredImageUrl: `data:image/webp;base64,${'A'.repeat(199_900)}`,
+    ogImageUrl: `data:image/webp;base64,${'A'.repeat(199_900)}`,
+    subtitle: 'S'.repeat(300),
+    excerpt: 'E'.repeat(500),
+    seoDescription: 'D'.repeat(320),
+    sourceAttribution: 'A'.repeat(200),
+    featuredImageCaption: 'C'.repeat(500),
+  };
+  assert.ok(estimateArticlePayloadBytes(overflowPayload) < MAX_ARTICLE_PAYLOAD_BYTES);
+
+  // Explicit over-limit byte guard test (simulating oversized payload)
+  const overLimitPayload = {
+    ...seedPayload,
+    contentHtml: `<p>${'A'.repeat(199_000)}</p>`,
+    contentJson: 'B'.repeat(250_000),
+    featuredImageUrl: `data:image/webp;base64,${'C'.repeat(199_900)}`,
+    ogImageUrl: `data:image/webp;base64,${'D'.repeat(199_900)}`,
+    tagSlugs: Array.from({ length: 15 }, (_, i) => `t${i}-${'x'.repeat(75)}`),
+    tagNames: Array.from({ length: 15 }, (_, i) => `N${i}-${'y'.repeat(75)}`),
+  };
+  assert.ok(estimateArticlePayloadBytes(overLimitPayload) > 840_000);
 });
 
 

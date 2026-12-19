@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, History, RotateCcw, Save } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { normalizeSlug, sanitizeArticleHtmlClient } from '../../lib/editorialLite';
+import {
+  MAX_ARTICLE_PAYLOAD_BYTES,
+  estimateArticlePayloadBytes,
+  isValidImageReferenceClient,
+  normalizeSlug,
+  parseWibDateTimeLocalInput,
+  sanitizeArticleHtmlClient,
+  toWibDateTimeLocalInput,
+} from '../../lib/editorialLite';
 import { useRouter } from '../../lib/router';
 import { articleFormSchema } from '../../lib/validation';
 import {
@@ -76,6 +84,7 @@ export function AdminArticleEditor({
   const [isHeadline, setIsHeadline] = useState(false);
   const [scheduledAt, setScheduledAt] = useState('');
 
+  const [loadedStatus, setLoadedStatus] = useState<ArticleStatus | null>(null);
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
   const [loadingMeta, setLoadingMeta] = useState(Boolean(articleId));
@@ -89,14 +98,18 @@ export function AdminArticleEditor({
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [mediaTarget, setMediaTarget] = useState<'inline' | 'featured' | 'og'>('featured');
   const [inlineInsertHandler, setInlineInsertHandler] = useState<
-    ((url: string, alt: string, caption?: string) => void) | null
+    ((url: string, alt: string, caption?: string) => boolean) | null
   >(null);
   const [inlineUrlInput, setInlineUrlInput] = useState('');
   const [inlineAltInput, setInlineAltInput] = useState('');
+  const [inlineUrlError, setInlineUrlError] = useState('');
 
   const markDirty = useCallback((value: boolean = true) => {
     dirtyRef.current = value;
     setDirty(value);
+    if (value) {
+      setSavedNotice('');
+    }
   }, []);
 
   const loadMeta = useCallback(async () => {
@@ -145,21 +158,44 @@ export function AdminArticleEditor({
         setOgImageUrl(found.ogImageUrl || '');
         setContentOrigin(found.contentOrigin);
         setStatus(found.status);
+        setLoadedStatus(found.status);
         setIsBreaking(found.isBreaking);
-        const toLocalInput = (iso?: string | null) => {
-          if (!iso) return '';
-          const ms = Date.parse(iso);
-          if (!Number.isFinite(ms)) return '';
-          const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
-          return d.toISOString().slice(0, 16);
-        };
-        setBreakingUntil(toLocalInput(found.breakingUntil));
+        setBreakingUntil(toWibDateTimeLocalInput(found.breakingUntil));
         setIsFeatured(found.isFeatured);
         setIsHeadline(found.isHeadline);
-        setScheduledAt(toLocalInput(found.scheduledAt));
+        setScheduledAt(toWibDateTimeLocalInput(found.scheduledAt));
         const revs = await fetchArticleRevisions(found.id);
         setRevisions(revs);
       } else {
+        setTitle('');
+        setSlug('');
+        setSlugEdited(false);
+        setSlugConflictMsg('');
+        setSubtitle('');
+        setExcerpt('');
+        setContentHtml('<p></p>');
+        setContentJson('');
+        setSelectedTagSlugs([]);
+        setFeaturedImageUrl('');
+        setFeaturedImageAlt('');
+        setFeaturedImageCaption('');
+        setSourceAttribution('');
+        setSeoTitle('');
+        setSeoDescription('');
+        setFocusKeyword('');
+        setCanonicalUrl('');
+        setOgImageUrl('');
+        setContentOrigin('NEWSROOM');
+        setStatus('DRAFT');
+        setLoadedStatus(null);
+        setIsBreaking(false);
+        setBreakingUntil('');
+        setIsFeatured(false);
+        setIsHeadline(false);
+        setScheduledAt('');
+        setRevisions([]);
+        setErrorMsg('');
+        setSavedNotice('');
         if (cats.items[0]) setCategoryId(cats.items[0].id);
         if (auths[0]) setAuthorId(auths[0].id);
       }
@@ -227,6 +263,17 @@ export function AdminArticleEditor({
     setErrorMsg('');
     setSavedNotice('');
 
+    const isAuthorLocked =
+      role === 'AUTHOR' &&
+      Boolean(articleId) &&
+      loadedStatus !== null &&
+      loadedStatus !== 'DRAFT' &&
+      loadedStatus !== 'PENDING_REVIEW';
+    if (isAuthorLocked) {
+      setErrorMsg('Artikel ini sudah dijadwalkan, terbit, atau diarsipkan sehingga hanya dapat disunting oleh Editor ke atas.');
+      return;
+    }
+
     const effectiveStatus = targetStatus ?? status;
     if (!canPublish && effectiveStatus !== 'DRAFT' && effectiveStatus !== 'PENDING_REVIEW') {
       setErrorMsg('Peran Author hanya dapat menyimpan Draft atau mengirim ke Pending Review.');
@@ -269,13 +316,37 @@ export function AdminArticleEditor({
       return;
     }
 
-    const cleanHtmlLen = sanitizeArticleHtmlClient(parsed.data.contentHtml).trim().length;
+    const cleanHtml = sanitizeArticleHtmlClient(parsed.data.contentHtml);
+    const cleanHtmlLen = cleanHtml.trim().length;
     if (cleanHtmlLen < 20) {
       setErrorMsg('Isi berita setelah sanitasi minimal 20 karakter. Mohon lengkapi isi artikel.');
       return;
     }
     if (cleanHtmlLen > 200000) {
       setErrorMsg('Isi berita melebihi batas maksimal 200.000 karakter Firestore. Ringkas konten atau hindari menempel gambar langsung di teks.');
+      return;
+    }
+
+    const estimatedBytes = estimateArticlePayloadBytes({
+      title: parsed.data.title,
+      slug: parsed.data.slug,
+      subtitle: parsed.data.subtitle,
+      excerpt: parsed.data.excerpt,
+      contentHtml: cleanHtml,
+      contentJson: contentJson.length <= 250000 ? contentJson : null,
+      featuredImageUrl: parsed.data.featuredImageUrl,
+      featuredImageAlt: parsed.data.featuredImageAlt,
+      featuredImageCaption: parsed.data.featuredImageCaption,
+      sourceAttribution: parsed.data.sourceAttribution,
+      seoTitle: parsed.data.seoTitle,
+      seoDescription: parsed.data.seoDescription,
+      focusKeyword: parsed.data.focusKeyword,
+      canonicalUrl: parsed.data.canonicalUrl,
+      ogImageUrl: parsed.data.ogImageUrl,
+      tagSlugs: selectedTagSlugs,
+    });
+    if (estimatedBytes > MAX_ARTICLE_PAYLOAD_BYTES) {
+      setErrorMsg('Ukuran total artikel mendekati batas 1 MB Firestore. Gunakan URL gambar eksternal/Cloudinary atau kurangi gambar tertanam langsung di isi berita.');
       return;
     }
 
@@ -327,16 +398,10 @@ export function AdminArticleEditor({
           contentOrigin: parsed.data.contentOrigin,
           status: parsed.data.status,
           isBreaking: parsed.data.isBreaking,
-          breakingUntil:
-            parsed.data.breakingUntil && Number.isFinite(Date.parse(parsed.data.breakingUntil))
-              ? new Date(parsed.data.breakingUntil).toISOString()
-              : null,
+          breakingUntil: parseWibDateTimeLocalInput(parsed.data.breakingUntil),
           isFeatured: parsed.data.isFeatured,
           isHeadline: parsed.data.isHeadline,
-          scheduledAt:
-            parsed.data.scheduledAt && Number.isFinite(Date.parse(parsed.data.scheduledAt))
-              ? new Date(parsed.data.scheduledAt).toISOString()
-              : null,
+          scheduledAt: parseWibDateTimeLocalInput(parsed.data.scheduledAt),
         },
         actor: {
           uid: user.uid,
@@ -346,6 +411,7 @@ export function AdminArticleEditor({
         },
       });
       setStatus(effectiveStatus);
+      setLoadedStatus(effectiveStatus);
       setSlugConflictMsg('');
       markDirty(false);
       setSavedNotice('Artikel berhasil disimpan ke Firestore.');
@@ -415,8 +481,33 @@ export function AdminArticleEditor({
   const activeAuthorName =
     authors.find((a) => a.id === authorId)?.name ?? authors[0]?.name;
 
+  const isAuthorLocked =
+    role === 'AUTHOR' &&
+    Boolean(articleId) &&
+    loadedStatus !== null &&
+    loadedStatus !== 'DRAFT' &&
+    loadedStatus !== 'PENDING_REVIEW';
+
+  const primaryActionStatus: ArticleStatus =
+    status === 'SCHEDULED'
+      ? 'SCHEDULED'
+      : status === 'ARCHIVED'
+        ? 'ARCHIVED'
+        : 'PUBLISHED';
+  const primaryActionLabel =
+    status === 'SCHEDULED'
+      ? 'Jadwalkan Terbit'
+      : status === 'ARCHIVED'
+        ? 'Simpan Arsip'
+        : 'Terbitkan';
+
   return (
     <div className="space-y-6">
+      {isAuthorLocked && (
+        <div role="alert" className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900">
+          Artikel ini berstatus <strong>{loadedStatus}</strong>. Peran Author tidak dapat mengubah artikel yang sudah dijadwalkan, terbit, atau diarsipkan — hubungi Editor untuk revisi.
+        </div>
+      )}
       {metaLoadError && (
         <div role="alert" className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-center justify-between gap-3">
           <span>{metaLoadError}</span>
@@ -466,17 +557,17 @@ export function AdminArticleEditor({
           )}
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || isAuthorLocked}
             onClick={() => void handleSave('DRAFT')}
-            className="px-3.5 py-1.5 border border-[#081B3A] text-[#081B3A] text-xs font-semibold rounded hover:bg-slate-50"
+            className="px-3.5 py-1.5 border border-[#081B3A] text-[#081B3A] text-xs font-semibold rounded hover:bg-slate-50 disabled:opacity-50"
           >
             Simpan Draft
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || isAuthorLocked}
             onClick={() => void handleSave('PENDING_REVIEW')}
-            className="px-3.5 py-1.5 bg-amber-600 text-white text-xs font-semibold rounded hover:bg-amber-700"
+            className="px-3.5 py-1.5 bg-amber-600 text-white text-xs font-semibold rounded hover:bg-amber-700 disabled:opacity-50"
           >
             Kirim Review
           </button>
@@ -484,13 +575,11 @@ export function AdminArticleEditor({
             <button
               type="button"
               disabled={saving}
-              onClick={() =>
-                void handleSave(status === 'SCHEDULED' ? 'SCHEDULED' : 'PUBLISHED')
-              }
-              className="px-4 py-1.5 bg-[#081B3A] text-white text-xs font-semibold rounded inline-flex items-center gap-1.5 hover:bg-[#0f2b57]"
+              onClick={() => void handleSave(primaryActionStatus)}
+              className="px-4 py-1.5 bg-[#081B3A] text-white text-xs font-semibold rounded inline-flex items-center gap-1.5 hover:bg-[#0f2b57] disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>{status === 'SCHEDULED' ? 'Jadwalkan Terbit' : 'Terbitkan'}</span>
+              <span>{primaryActionLabel}</span>
             </button>
           )}
         </div>
@@ -592,6 +681,7 @@ export function AdminArticleEditor({
                 setMediaTarget('inline');
                 setInlineUrlInput('');
                 setInlineAltInput('');
+                setInlineUrlError('');
                 setMediaPickerOpen(true);
               }}
             />
@@ -745,23 +835,46 @@ export function AdminArticleEditor({
         open={mediaPickerOpen}
         onClose={() => {
           setInlineInsertHandler(null);
+          setInlineUrlError('');
           setMediaPickerOpen(false);
         }}
         mediaList={mediaList}
         pickerMode={mediaTarget}
         inlineUrlInput={inlineUrlInput}
         inlineAltInput={inlineAltInput}
-        onChangeInlineUrl={setInlineUrlInput}
+        inlineUrlError={inlineUrlError}
+        onChangeInlineUrl={(val) => {
+          setInlineUrlInput(val);
+          if (inlineUrlError) setInlineUrlError('');
+        }}
         onChangeInlineAlt={setInlineAltInput}
         onInsertInlineUrl={() => {
-          if (!inlineUrlInput.trim() || !inlineInsertHandler) return;
-          inlineInsertHandler(inlineUrlInput.trim(), inlineAltInput.trim() || 'Foto berita');
+          const trimmed = inlineUrlInput.trim();
+          if (!trimmed) {
+            setInlineUrlError('Masukkan URL gambar terlebih dahulu.');
+            return;
+          }
+          if (!isValidImageReferenceClient(trimmed)) {
+            setInlineUrlError('URL gambar harus diawali https://, path lokal (/...), atau berasal dari Media Library (maks ~190 KB).');
+            return;
+          }
+          if (!inlineInsertHandler) return;
+          const ok = inlineInsertHandler(trimmed, inlineAltInput.trim() || 'Foto berita');
+          if (!ok) {
+            setInlineUrlError('Gagal menyisipkan URL gambar tersebut.');
+            return;
+          }
+          setInlineUrlError('');
           setInlineInsertHandler(null);
           setMediaPickerOpen(false);
         }}
         onSelectMedia={(m) => {
           if (mediaTarget === 'inline' && inlineInsertHandler) {
-            inlineInsertHandler(m.url, m.altText, m.caption);
+            const ok = inlineInsertHandler(m.url, m.altText, m.caption);
+            if (!ok) {
+              setInlineUrlError('Gambar ini tidak valid atau terlalu besar untuk disisipkan di isi berita.');
+              return;
+            }
           } else if (mediaTarget === 'og') {
             setOgImageUrl(m.url);
           } else {
@@ -770,6 +883,7 @@ export function AdminArticleEditor({
             if (m.caption) setFeaturedImageCaption(m.caption);
           }
           markDirty(true);
+          setInlineUrlError('');
           setInlineInsertHandler(null);
           setMediaPickerOpen(false);
         }}

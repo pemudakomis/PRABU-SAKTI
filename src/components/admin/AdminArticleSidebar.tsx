@@ -234,13 +234,19 @@ export function AdminArticleSidebar({
               <span>Tandai Breaking News</span>
             </label>
             {isBreaking && (
-              <input
-                type="datetime-local"
-                aria-label="Kedaluwarsa breaking news"
-                value={breakingUntil}
-                onChange={(e) => onChangeBreakingUntil(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono-tabular"
-              />
+              <div>
+                <label htmlFor="art-breaking-until" className="block text-[11px] text-[#475569] mb-1">
+                  Kedaluwarsa breaking news (WIB)
+                </label>
+                <input
+                  id="art-breaking-until"
+                  type="datetime-local"
+                  aria-label="Kedaluwarsa breaking news (WIB)"
+                  value={breakingUntil}
+                  onChange={(e) => onChangeBreakingUntil(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono-tabular"
+                />
+              </div>
             )}
           </div>
         )}
@@ -474,6 +480,7 @@ export function AdminArticleSidebar({
           <input
             id="seo-canonical"
             type="url"
+            maxLength={500}
             value={canonicalUrl}
             onChange={(e) => onChangeCanonicalUrl(e.target.value)}
             placeholder="https://prabusakti.vercel.app/berita/..."

@@ -22,7 +22,10 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { isSafeEditorImageUrl, isSafeHttpUrl } from '../../lib/editorialLite';
+import {
+  isSafeHttpUrl,
+  isValidImageReferenceClient,
+} from '../../lib/editorialLite';
 
 export function TiptapEditor({
   valueHtml,
@@ -33,7 +36,7 @@ export function TiptapEditor({
   valueHtml: string;
   onChange: (html: string, jsonString: string) => void;
   placeholder?: string;
-  onOpenMediaPicker?: (insertImage: (url: string, alt: string, caption?: string) => void) => void;
+  onOpenMediaPicker?: (insertImage: (url: string, alt: string, caption?: string) => boolean) => void;
 }) {
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState('');
@@ -90,9 +93,9 @@ export function TiptapEditor({
     );
   }
 
-  const insertSafeImage = (url: string, alt: string, caption?: string) => {
+  const insertSafeImage = (url: string, alt: string, caption?: string): boolean => {
     const trimmed = url.trim();
-    if (!isSafeEditorImageUrl(trimmed)) return;
+    if (!isValidImageReferenceClient(trimmed)) return false;
     const safeAlt = alt.trim() || 'Foto berita';
     editor.chain().focus().setImage({ src: trimmed, alt: safeAlt }).run();
     if (caption?.trim()) {
@@ -103,6 +106,7 @@ export function TiptapEditor({
         .replace(/>/g, '&gt;');
       editor.chain().focus().insertContent(`<p><em>${escapedCaption}</em></p>`).run();
     }
+    return true;
   };
 
   const handleOpenLinkDialog = () => {
@@ -146,8 +150,8 @@ export function TiptapEditor({
 
   const handleApplyFallbackImage = () => {
     const trimmedUrl = imageUrlInput.trim();
-    if (!trimmedUrl || !isSafeEditorImageUrl(trimmedUrl)) {
-      setImageError('URL gambar harus berupa https://..., path lokal (/...), atau data:image/...');
+    if (!trimmedUrl || !isValidImageReferenceClient(trimmedUrl)) {
+      setImageError('URL gambar harus berupa https://..., path lokal (/...), atau gambar Media Library (maks ~190 KB).');
       return;
     }
     insertSafeImage(trimmedUrl, imageAltInput.trim() || 'Foto berita', imageCaptionInput);
@@ -434,6 +438,21 @@ export function TiptapEditor({
       <div className="p-4 editorial-prose max-w-none">
         <EditorContent editor={editor} />
       </div>
+      {valueHtml.length >= 150000 && (
+        <div
+          role={valueHtml.length > 200000 ? 'alert' : 'status'}
+          className={`border-t px-4 py-2 text-[11px] font-mono-tabular ${
+            valueHtml.length > 200000
+              ? 'border-red-200 bg-red-50 text-[#B52335] font-semibold'
+              : 'border-amber-200 bg-amber-50 text-amber-800'
+          }`}
+        >
+          Ukuran HTML isi berita: {valueHtml.length.toLocaleString('id-ID')}/200.000 karakter.
+          {valueHtml.length > 200000
+            ? ' Melebihi batas Firestore — hapus atau ganti gambar inline dengan URL eksternal.'
+            : ' Mendekati batas Firestore — utamakan URL gambar eksternal/Cloudinary.'}
+        </div>
+      )}
     </div>
   );
 }

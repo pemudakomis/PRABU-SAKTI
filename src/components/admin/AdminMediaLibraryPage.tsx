@@ -320,8 +320,8 @@ export function AdminMediaLibraryPage() {
           sizeBytes: finalSizeBytes,
           width,
           height,
-          altText: altText.trim() || file.name.replace(/\.[^/.]+$/, ''),
-          caption: caption.trim() || undefined,
+          altText: (altText.trim() || file.name.replace(/\.[^/.]+$/, '')).slice(0, 250) || 'Gambar media',
+          caption: caption.trim().slice(0, 300) || undefined,
           uploadedByUid: user.uid,
         },
         { uid: user.uid, email: user.email ?? '', role }
@@ -373,6 +373,7 @@ export function AdminMediaLibraryPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <input
             type="text"
+            maxLength={250}
             value={altText}
             onChange={(e) => setAltText(e.target.value)}
             placeholder="Alt text deskripsi gambar (wajib untuk aksesibilitas)"
@@ -380,6 +381,7 @@ export function AdminMediaLibraryPage() {
           />
           <input
             type="text"
+            maxLength={300}
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
             placeholder="Caption foto (opsional)"

@@ -101,11 +101,17 @@ function AdminRouterInner({
 
   if (pathname === '/admin/tulis') {
     pageTitle = 'Tulis Berita Baru';
-    body = <AdminArticleEditor onDatabaseMutated={onDatabaseMutated} />;
+    body = <AdminArticleEditor key="article-new" onDatabaseMutated={onDatabaseMutated} />;
   } else if (pathname.startsWith('/admin/edit/')) {
     const articleId = pathname.replace('/admin/edit/', '').split('/')[0];
     pageTitle = 'Edit Artikel Berita';
-    body = <AdminArticleEditor articleId={articleId} onDatabaseMutated={onDatabaseMutated} />;
+    body = (
+      <AdminArticleEditor
+        key={`article-edit-${articleId}`}
+        articleId={articleId}
+        onDatabaseMutated={onDatabaseMutated}
+      />
+    );
   } else if (pathname === '/admin/berita') {
     pageTitle = 'Manajemen Berita';
     body = <AdminArticleList onDatabaseMutated={onDatabaseMutated} />;

@@ -169,6 +169,7 @@ export function ArticleMediaPickerModal({
   pickerMode,
   inlineUrlInput,
   inlineAltInput,
+  inlineUrlError,
   onChangeInlineUrl,
   onChangeInlineAlt,
   onInsertInlineUrl,
@@ -180,6 +181,7 @@ export function ArticleMediaPickerModal({
   pickerMode: 'inline' | 'featured' | 'og';
   inlineUrlInput: string;
   inlineAltInput: string;
+  inlineUrlError?: string;
   onChangeInlineUrl: (val: string) => void;
   onChangeInlineAlt: (val: string) => void;
   onInsertInlineUrl: () => void;
@@ -233,6 +235,11 @@ export function ArticleMediaPickerModal({
               className="px-3 py-1.5 border border-slate-300 rounded bg-white"
             />
           </div>
+          {inlineUrlError && (
+            <p role="alert" className="text-[11px] text-[#B52335] font-medium">
+              {inlineUrlError}
+            </p>
+          )}
           <button
             type="button"
             onClick={onInsertInlineUrl}
@@ -242,25 +249,31 @@ export function ArticleMediaPickerModal({
           </button>
         </div>
       )}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-        {mediaList
-          .filter((m) => m.mimeType !== 'application/pdf')
-          .map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => onSelectMedia(m)}
-              className="border border-slate-200 rounded overflow-hidden text-left hover:border-[#081B3A]"
-            >
-              <img
-                src={m.url}
-                alt={m.altText}
-                className="w-full h-24 object-cover"
-              />
-              <p className="p-2 text-[11px] truncate font-medium">{m.filename}</p>
-            </button>
-          ))}
-      </div>
+      {mediaList.filter((m) => m.mimeType !== 'application/pdf').length === 0 ? (
+        <p className="py-6 text-center text-xs text-[#475569]">
+          Belum ada gambar di Media Library. Unggah gambar melalui menu Media Library atau gunakan URL gambar di atas.
+        </p>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+          {mediaList
+            .filter((m) => m.mimeType !== 'application/pdf')
+            .map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onSelectMedia(m)}
+                className="border border-slate-200 rounded overflow-hidden text-left hover:border-[#081B3A]"
+              >
+                <img
+                  src={m.url}
+                  alt={m.altText}
+                  className="w-full h-24 object-cover"
+                />
+                <p className="p-2 text-[11px] truncate font-medium">{m.filename}</p>
+              </button>
+            ))}
+        </div>
+      )}
     </AccessibleModal>
   );
 }

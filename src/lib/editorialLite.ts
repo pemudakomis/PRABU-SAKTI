@@ -154,6 +154,18 @@ export function isSafeHttpUrl(url: string): boolean {
   }
 }
 
+export function isValidCanonicalUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 500 || /\s/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function isSafeEditorImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
@@ -161,6 +173,90 @@ export function isSafeEditorImageUrl(url: string): boolean {
     return isValidImageReferenceClient(trimmed);
   }
   return isSafeHttpUrl(trimmed);
+}
+
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DATETIME_LOCAL_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+/**
+ * Formats an ISO timestamp into a `datetime-local` string in WIB (UTC+7),
+ * independent of the browser's local timezone.
+ */
+export function toWibDateTimeLocalInput(iso?: string | null): string {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  const wib = new Date(ms + WIB_OFFSET_MS);
+  return wib.toISOString().slice(0, 16);
+}
+
+/**
+ * Parses a `datetime-local` string (`YYYY-MM-DDTHH:mm`) as WIB (UTC+7)
+ * or parses an already timezone-qualified ISO string into UTC ISO format.
+ */
+export function parseWibDateTimeLocalInput(value?: string | null): string | null {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return null;
+  const localMatch = DATETIME_LOCAL_RE.exec(raw);
+  if (localMatch) {
+    const [, y, m, d, hh, mm, ss = '00'] = localMatch;
+    const wibIso = `${y}-${m}-${d}T${hh}:${mm}:${ss}+07:00`;
+    const parsedMs = Date.parse(wibIso);
+    return Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : null;
+  }
+  const parsedMs = Date.parse(raw);
+  return Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : null;
+}
+
+export const MAX_ARTICLE_PAYLOAD_BYTES = 900_000;
+
+export function estimateUtf8Bytes(value: string): number {
+  if (!value) return 0;
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(value).length;
+  }
+  return value.length * 2;
+}
+
+export function estimateArticlePayloadBytes(input: {
+  title: string;
+  slug: string;
+  subtitle?: string | null;
+  excerpt: string;
+  contentHtml: string;
+  contentJson?: string | null;
+  featuredImageUrl?: string | null;
+  featuredImageAlt?: string | null;
+  featuredImageCaption?: string | null;
+  sourceAttribution?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  focusKeyword?: string | null;
+  canonicalUrl?: string | null;
+  ogImageUrl?: string | null;
+  tagSlugs?: string[];
+  tagNames?: string[];
+}): number {
+  const combined = [
+    input.title,
+    input.slug,
+    input.subtitle ?? '',
+    input.excerpt,
+    input.contentHtml,
+    input.contentJson ?? '',
+    input.featuredImageUrl ?? '',
+    input.featuredImageAlt ?? '',
+    input.featuredImageCaption ?? '',
+    input.sourceAttribution ?? '',
+    input.seoTitle ?? '',
+    input.seoDescription ?? '',
+    input.focusKeyword ?? '',
+    input.canonicalUrl ?? '',
+    input.ogImageUrl ?? '',
+    ...(input.tagSlugs ?? []),
+    ...(input.tagNames ?? []),
+  ].join('');
+  return estimateUtf8Bytes(combined) + 2048;
 }
 
 export interface KeyValueStorageLike {
@@ -365,11 +461,11 @@ export function validateArticlePayloadForFirestore(input: {
   if (input.tagSlugs.length > 15 || input.tagNames.length > 15) {
     return 'Maksimal 15 tag topik per artikel.';
   }
-  if (input.tagSlugs.length > 0 && input.tagSlugs[0].length > 80) {
-    return 'Slug tag maksimal 80 karakter.';
+  if (input.tagSlugs.some((slug) => typeof slug !== 'string' || !slug || slug.length > 80)) {
+    return 'Setiap slug tag wajib valid dan maksimal 80 karakter.';
   }
-  if (input.tagNames.length > 0 && input.tagNames[0].length > 80) {
-    return 'Nama tag maksimal 80 karakter.';
+  if (input.tagNames.some((name) => typeof name !== 'string' || !name || name.length > 80)) {
+    return 'Setiap nama tag wajib valid dan maksimal 80 karakter.';
   }
   if (!input.authorId || input.authorId.length > 128 || !VALID_ID_RE.test(input.authorId)) {
     return 'ID penulis tidak valid.';
@@ -408,14 +504,17 @@ export function validateArticlePayloadForFirestore(input: {
   if (input.focusKeyword && input.focusKeyword.length > 100) {
     return 'Focus keyword maksimal 100 karakter.';
   }
-  if (input.canonicalUrl && input.canonicalUrl.length > 500) {
-    return 'Canonical URL maksimal 500 karakter.';
+  if (input.canonicalUrl && !isValidCanonicalUrl(input.canonicalUrl)) {
+    return 'Canonical URL harus diawali https:// atau http:// dan maksimal 500 karakter.';
   }
   if (input.ogImageUrl && !isValidImageReferenceClient(input.ogImageUrl)) {
     return 'URL OG Image tidak valid.';
   }
   if (input.readingTimeMinutes < 1 || input.readingTimeMinutes > 180) {
     return 'Estimasi waktu baca harus antara 1 hingga 180 menit.';
+  }
+  if (estimateArticlePayloadBytes(input) > MAX_ARTICLE_PAYLOAD_BYTES) {
+    return 'Ukuran total dokumen artikel mendekati batas 1 MB Firestore. Gunakan URL gambar eksternal/Cloudinary atau kurangi gambar tertanam langsung di isi berita.';
   }
   return null;
 }
@@ -586,7 +685,11 @@ export function validateScheduledPublishAt(
   if (!raw) {
     return 'Jadwal terbit wajib diisi untuk artikel berstatus Terjadwal (SCHEDULED).';
   }
-  const parsedMs = Date.parse(raw);
+  const iso = parseWibDateTimeLocalInput(raw);
+  if (!iso) {
+    return 'Format jadwal terbit tidak valid.';
+  }
+  const parsedMs = Date.parse(iso);
   if (!Number.isFinite(parsedMs)) {
     return 'Format jadwal terbit tidak valid.';
   }

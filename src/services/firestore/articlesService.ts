@@ -484,7 +484,9 @@ export async function saveArticle(params: {
       contentHtml: cleanHtml,
       editorUid: params.actor.uid,
       editorName: safeEditorName,
-      summary: params.revisionSummary || (params.articleId ? 'Pembaruan artikel' : 'Pembuatan artikel'),
+      summary: (
+        params.revisionSummary || (params.articleId ? 'Pembaruan artikel' : 'Pembuatan artikel')
+      ).slice(0, 240),
       createdAt: serverTimestamp(),
     });
   } catch (error) {
