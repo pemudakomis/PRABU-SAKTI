@@ -88,8 +88,12 @@ export function HomePage({
   }, [articles, heroArticle]);
 
   const latestArticles = useMemo(() => {
-    return articles.filter((a) => a.id !== heroArticle?.id);
-  }, [articles, heroArticle]);
+    return [...articles].sort(
+      (a, b) =>
+        new Date(b.publishedAt ?? b.createdAt).getTime() -
+        new Date(a.publishedAt ?? a.createdAt).getTime()
+    );
+  }, [articles]);
 
   const visibleLatest = latestArticles.slice(0, visibleCount);
 
