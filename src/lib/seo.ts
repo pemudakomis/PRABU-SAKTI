@@ -41,8 +41,36 @@ export function toAbsoluteUrl(url: string | null | undefined, origin: string): s
 
 export function getSiteOrigin(): string {
   if (typeof window !== 'undefined') {
-    const envUrl = import.meta.env.VITE_SITE_URL as string | undefined;
-    return (envUrl && envUrl.trim()) || window.location.origin;
+    const host = window.location.hostname.toLowerCase();
+    if (host === 'prabu-sakti.com' || host === 'www.prabu-sakti.com') {
+      return 'https://www.prabu-sakti.com';
+    }
+    const envUrl = (import.meta.env.VITE_SITE_URL as string | undefined)?.trim();
+    if (envUrl) {
+      try {
+        const parsed = new URL(envUrl);
+        const envHost = parsed.hostname.toLowerCase();
+        const isCurrentCustom =
+          host !== 'localhost' &&
+          host !== '127.0.0.1' &&
+          !host.endsWith('.vercel.app') &&
+          !host.endsWith('.run.app');
+        const isEnvEphemeral =
+          envHost === 'localhost' ||
+          envHost === '127.0.0.1' ||
+          envHost.endsWith('.vercel.app') ||
+          envHost.endsWith('.run.app');
+        if (envHost === 'prabu-sakti.com' || envHost === 'www.prabu-sakti.com') {
+          return 'https://www.prabu-sakti.com';
+        }
+        if (!(isCurrentCustom && isEnvEphemeral)) {
+          return `${parsed.protocol}//${parsed.host}`;
+        }
+      } catch {
+        // Fallback to window.location.origin
+      }
+    }
+    return window.location.origin;
   }
   return '';
 }

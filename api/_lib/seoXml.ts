@@ -79,6 +79,24 @@ export function buildRobotsTxt(origin: string): string {
   ].join('\n');
 }
 
+const MAX_SITEMAP_URLS = 50_000;
+const MAX_NEWS_SITEMAP_URLS = 1_000;
+
+function toValidW3cLastmod(value?: string): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) return undefined;
+  return new Date(ms).toISOString();
+}
+
+function encodeSlugSegment(rawSlug?: string): string | null {
+  const trimmed = rawSlug?.trim();
+  if (!trimmed) return null;
+  if (/[\s?#\\/]/.test(trimmed)) return null;
+  return encodeURIComponent(trimmed);
+}
+
 export function buildSitemapXml(
   origin: string,
   collections: {
@@ -119,7 +137,11 @@ export function buildSitemapXml(
   ];
 
   const publishedArticles = collections.articles.filter(
-    (a) => a.status === 'PUBLISHED' && !a.deletedAt && !a.isSample && Boolean(a.slug?.trim())
+    (a) =>
+      a.status === 'PUBLISHED' &&
+      !a.deletedAt &&
+      !a.isSample &&
+      encodeSlugSegment(a.slug) !== null
   );
 
   const usedCategorySlugs = new Set<string>();
@@ -142,9 +164,9 @@ export function buildSitemapXml(
   const urls: Array<{ loc: string; lastmod?: string }> = [];
   const seenLocs = new Set<string>();
   const pushUrl = (loc: string, lastmod?: string) => {
-    if (seenLocs.has(loc)) return;
+    if (urls.length >= MAX_SITEMAP_URLS || seenLocs.has(loc)) return;
     seenLocs.add(loc);
-    urls.push({ loc, lastmod });
+    urls.push({ loc, lastmod: toValidW3cLastmod(lastmod) });
   };
 
   for (const p of staticPaths) {
@@ -152,40 +174,46 @@ export function buildSitemapXml(
   }
 
   for (const c of collections.categories) {
-    const slug = c.slug?.trim();
-    if (slug && usedCategorySlugs.has(slug)) {
-      pushUrl(`${cleanOrigin}/kategori/${slug}`);
+    const rawSlug = c.slug?.trim();
+    const encoded = encodeSlugSegment(rawSlug);
+    if (rawSlug && encoded && usedCategorySlugs.has(rawSlug)) {
+      pushUrl(`${cleanOrigin}/kategori/${encoded}`);
     }
   }
 
   for (const t of collections.tags) {
-    const slug = t.slug?.trim();
-    if (slug && usedTagSlugs.has(slug)) {
-      pushUrl(`${cleanOrigin}/tag/${slug}`);
+    const rawSlug = t.slug?.trim();
+    const encoded = encodeSlugSegment(rawSlug);
+    if (rawSlug && encoded && usedTagSlugs.has(rawSlug)) {
+      pushUrl(`${cleanOrigin}/tag/${encoded}`);
     }
   }
 
   for (const author of collections.authors ?? []) {
-    const slug = author.slug?.trim();
-    if (slug && author.active !== false && usedAuthorSlugs.has(slug)) {
-      pushUrl(`${cleanOrigin}/penulis/${slug}`);
+    const rawSlug = author.slug?.trim();
+    const encoded = encodeSlugSegment(rawSlug);
+    if (rawSlug && encoded && author.active !== false && usedAuthorSlugs.has(rawSlug)) {
+      pushUrl(`${cleanOrigin}/penulis/${encoded}`);
     }
   }
 
   for (const a of publishedArticles) {
-    pushUrl(`${cleanOrigin}/berita/${a.slug.trim()}`, a.lastmod);
+    const encoded = encodeSlugSegment(a.slug);
+    if (encoded) {
+      pushUrl(`${cleanOrigin}/berita/${encoded}`, a.lastmod);
+    }
   }
 
   for (const act of collections.socialActivities) {
-    const slug = act.slug?.trim();
+    const encoded = encodeSlugSegment(act.slug);
     if (
       act.status === 'PUBLISHED' &&
       act.publicationConsentConfirmed === true &&
       !act.deletedAt &&
       !act.isSample &&
-      slug
+      encoded
     ) {
-      pushUrl(`${cleanOrigin}/sosial/${slug}`, act.lastmod);
+      pushUrl(`${cleanOrigin}/sosial/${encoded}`, act.lastmod);
     }
   }
 
@@ -215,28 +243,43 @@ export function buildNewsSitemapXml(
 ): string {
   const cleanOrigin = origin.replace(/\/$/, '');
   const cutoff = nowMs - 48 * 60 * 60 * 1000;
-  const recentPublished = sortArticlesNewestFirst(
-    articles.filter((a) => {
-      if (a.status !== 'PUBLISHED' || a.deletedAt || a.isSample || !a.publishedAt || !a.slug) return false;
-      const ms = Date.parse(a.publishedAt);
-      return Number.isFinite(ms) && ms >= cutoff;
-    })
-  );
+  const maxFuture = nowMs + 5 * 60 * 1000;
+  const seenLocs = new Set<string>();
+  const recentPublished: Array<{ loc: string; publicationDate: string; title: string }> = [];
+
+  for (const a of sortArticlesNewestFirst(articles)) {
+    if (recentPublished.length >= MAX_NEWS_SITEMAP_URLS) break;
+    if (a.status !== 'PUBLISHED' || a.deletedAt || a.isSample || !a.publishedAt) continue;
+    const encoded = encodeSlugSegment(a.slug);
+    if (!encoded) continue;
+    const ms = Date.parse(a.publishedAt);
+    if (!Number.isFinite(ms) || ms < cutoff || ms > maxFuture) continue;
+    const loc = `${cleanOrigin}/berita/${encoded}`;
+    if (seenLocs.has(loc)) continue;
+    seenLocs.add(loc);
+    recentPublished.push({
+      loc,
+      publicationDate: new Date(ms).toISOString(),
+      title: a.title,
+    });
+  }
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
 ${recentPublished
-  .map((a) => `  <url>
-    <loc>${escapeXml(`${cleanOrigin}/berita/${a.slug}`)}</loc>
+  .map(
+    (a) => `  <url>
+    <loc>${escapeXml(a.loc)}</loc>
     <news:news>
       <news:publication>
         <news:name>PRABU SAKTI</news:name>
         <news:language>id</news:language>
       </news:publication>
-      <news:publication_date>${escapeXml(a.publishedAt!)}</news:publication_date>
+      <news:publication_date>${escapeXml(a.publicationDate)}</news:publication_date>
       <news:title>${escapeXml(a.title)}</news:title>
     </news:news>
-  </url>`)
+  </url>`
+  )
   .join('\n')}
 </urlset>`;
 }
@@ -256,7 +299,9 @@ export function buildRssFeedXml(
 ): string {
   const cleanOrigin = origin.replace(/\/$/, '');
   const published = sortArticlesNewestFirst(
-    articles.filter((a) => a.status === 'PUBLISHED' && !a.deletedAt && !a.isSample && a.slug)
+    articles.filter(
+      (a) => a.status === 'PUBLISHED' && !a.deletedAt && !a.isSample && encodeSlugSegment(a.slug) !== null
+    )
   ).slice(0, 30);
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -268,12 +313,14 @@ export function buildRssFeedXml(
     <language>id-ID</language>
 ${published
   .map((a) => {
-    const pub = a.publishedAt || a.createdAt || new Date().toISOString();
+    const encoded = encodeSlugSegment(a.slug) ?? '';
+    const pubRaw = a.publishedAt || a.createdAt || '';
+    const pubMs = Date.parse(pubRaw);
+    const pubDate = Number.isFinite(pubMs) ? new Date(pubMs).toUTCString() : '';
     return `    <item>
       <title>${escapeXml(a.title)}</title>
-      <link>${escapeXml(`${cleanOrigin}/berita/${a.slug}`)}</link>
-      <guid>${escapeXml(`${cleanOrigin}/berita/${a.slug}`)}</guid>
-      <pubDate>${new Date(pub).toUTCString()}</pubDate>
+      <link>${escapeXml(`${cleanOrigin}/berita/${encoded}`)}</link>
+      <guid>${escapeXml(`${cleanOrigin}/berita/${encoded}`)}</guid>${pubDate ? `\n      <pubDate>${pubDate}</pubDate>` : ''}
       <description>${escapeXml(a.excerpt || '')}</description>
     </item>`;
   })

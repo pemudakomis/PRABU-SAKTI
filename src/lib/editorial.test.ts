@@ -374,6 +374,98 @@ test('SEO XML and robots builders escape XML, filter sample docs, sort RSS newes
   assert.equal(rss.includes('berita-contoh-sample'), false);
   // Newest article appears before older archive article in RSS
   assert.ok(rss.indexOf('berita-aksi-terbaru') < rss.indexOf('berita-arsip-lama'));
+
+  // Hardening checks: invalid lastmod omitted, unsafe slugs skipped, duplicates deduplicated, canonical origin preserved
+  const hardenedSitemap = buildSitemapXml('https://www.prabu-sakti.com', {
+    articles: [
+      {
+        slug: 'artikel-valid',
+        status: 'PUBLISHED',
+        lastmod: '2026-12-20T08:01:32.134Z',
+      },
+      {
+        slug: 'artikel-valid',
+        status: 'PUBLISHED',
+        lastmod: '2026-12-20T09:00:00.000Z',
+      },
+      {
+        slug: 'artikel-tanggal-rusak',
+        status: 'PUBLISHED',
+        lastmod: 'not-a-valid-date',
+      },
+      {
+        slug: 'slug dengan spasi',
+        status: 'PUBLISHED',
+        lastmod: '2026-12-20T08:00:00Z',
+      },
+      {
+        slug: 'slug/injeksi',
+        status: 'PUBLISHED',
+        lastmod: '2026-12-20T08:00:00Z',
+      },
+    ],
+    categories: [],
+    tags: [],
+    socialActivities: [],
+  });
+  assert.equal(hardenedSitemap.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), true);
+  assert.equal(hardenedSitemap.includes('vercel.app'), false);
+  assert.equal(
+    hardenedSitemap.match(/<loc>https:\/\/www\.prabu-sakti\.com\/berita\/artikel-valid<\/loc>/g)?.length,
+    1
+  );
+  assert.equal(hardenedSitemap.includes('not-a-valid-date'), false);
+  assert.equal(hardenedSitemap.includes('artikel-tanggal-rusak'), true);
+  assert.equal(hardenedSitemap.includes('slug dengan spasi'), false);
+  assert.equal(hardenedSitemap.includes('slug/injeksi'), false);
+
+  const hardenedNews = buildNewsSitemapXml(
+    'https://www.prabu-sakti.com',
+    [
+      {
+        slug: 'berita-valid-duplikat',
+        title: 'Berita Valid',
+        status: 'PUBLISHED',
+        publishedAt: '2026-12-06T08:00:00Z',
+      },
+      {
+        slug: 'berita-valid-duplikat',
+        title: 'Berita Valid Duplikat',
+        status: 'PUBLISHED',
+        publishedAt: '2026-12-06T09:00:00Z',
+      },
+      {
+        slug: 'berita-masa-depan',
+        title: 'Berita Terjadwal Salah Status',
+        status: 'PUBLISHED',
+        publishedAt: '2026-12-10T08:00:00Z',
+      },
+      {
+        slug: 'berita-tanggal-rusak',
+        title: 'Tanggal Rusak',
+        status: 'PUBLISHED',
+        publishedAt: 'invalid-date',
+      },
+    ],
+    nowMs
+  );
+  assert.equal(
+    hardenedNews.match(/<loc>https:\/\/www\.prabu-sakti\.com\/berita\/berita-valid-duplikat<\/loc>/g)?.length,
+    1
+  );
+  assert.equal(hardenedNews.includes('berita-masa-depan'), false);
+  assert.equal(hardenedNews.includes('berita-tanggal-rusak'), false);
+
+  const hardenedRss = buildRssFeedXml('https://www.prabu-sakti.com', [
+    {
+      slug: 'rss-tanggal-rusak',
+      title: 'RSS Tanpa Tanggal Valid',
+      status: 'PUBLISHED',
+      publishedAt: 'bukan-tanggal',
+    },
+  ]);
+  assert.equal(hardenedRss.includes('Invalid Date'), false);
+  assert.equal(hardenedRss.includes('https://www.prabu-sakti.com/berita/rss-tanggal-rusak'), true);
 });
 
 test('fetchPublicFirestoreCollection sends select projection and resolveXmlFeedHttpResponse returns 503 no-store on failure', async () => {
@@ -760,11 +852,36 @@ test('isTrustedOriginHost and getRequestOrigin reject spoofed Host headers', () 
     });
     assert.equal(customDomain, 'https://www.prabu-sakti.com');
 
+    const apexDomain = getRequestOrigin({
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'prabu-sakti.com' },
+    });
+    assert.equal(apexDomain, 'https://www.prabu-sakti.com');
+
     const spoofed = getRequestOrigin(
       { headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.attacker.com' } },
       3000
     );
     assert.equal(spoofed, 'http://localhost:3000');
+
+    // Stale vercel.app APP_URL / VITE_SITE_URL must NOT override real custom production domain
+    process.env.APP_URL = 'https://prabusakti.vercel.app';
+    process.env.VITE_SITE_URL = 'https://prabusakti.vercel.app';
+    const wwwWithStaleEnv = getRequestOrigin({
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'www.prabu-sakti.com' },
+    });
+    assert.equal(wwwWithStaleEnv, 'https://www.prabu-sakti.com');
+
+    const apexWithStaleEnv = getRequestOrigin({
+      headers: { 'x-forwarded-proto': 'https', host: 'prabu-sakti.com' },
+    });
+    assert.equal(apexWithStaleEnv, 'https://www.prabu-sakti.com');
+
+    // Apex APP_URL normalizes to canonical www origin even with spoofed host
+    process.env.APP_URL = 'https://prabu-sakti.com/';
+    const spoofedWithApexEnv = getRequestOrigin({
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.attacker.com' },
+    });
+    assert.equal(spoofedWithApexEnv, 'https://www.prabu-sakti.com');
   } finally {
     if (prevAppUrl === undefined) delete process.env.APP_URL;
     else process.env.APP_URL = prevAppUrl;

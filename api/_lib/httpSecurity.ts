@@ -119,11 +119,47 @@ export function isTrustedOriginHost(hostHeader: string, extraAllowedHostsEnv?: s
   return extras.includes(hostNoPort);
 }
 
-export function getRequestOrigin(req: NodeHttpRequestLike, fallbackPort = 3000): string {
-  const configured = process.env.APP_URL || process.env.VITE_SITE_URL;
-  if (configured && /^https?:\/\//i.test(configured)) {
-    return configured.replace(/\/$/, '');
+const CANONICAL_PRABU_ORIGIN = 'https://www.prabu-sakti.com';
+
+function extractHostNoPort(hostHeader: string): string {
+  const cleaned = hostHeader.split(',')[0]?.trim().toLowerCase() ?? '';
+  if (!cleaned) return '';
+  return cleaned.startsWith('[')
+    ? cleaned.replace(/\]:\d+$/, ']')
+    : cleaned.split(':')[0] ?? '';
+}
+
+function isLocalHostName(hostNoPort: string): boolean {
+  return hostNoPort === 'localhost' || hostNoPort === '127.0.0.1' || hostNoPort === '[::1]';
+}
+
+function isEphemeralHostName(hostNoPort: string): boolean {
+  return (
+    isLocalHostName(hostNoPort) ||
+    hostNoPort.endsWith('.vercel.app') ||
+    hostNoPort.endsWith('.run.app')
+  );
+}
+
+function isCanonicalPrabuHost(hostNoPort: string): boolean {
+  return hostNoPort === 'prabu-sakti.com' || hostNoPort === 'www.prabu-sakti.com';
+}
+
+function normalizeOriginUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const hostname = parsed.hostname.toLowerCase();
+    if (isCanonicalPrabuHost(hostname)) {
+      return CANONICAL_PRABU_ORIGIN;
+    }
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
   }
+}
+
+export function getRequestOrigin(req: NodeHttpRequestLike, fallbackPort = 3000): string {
   const protoHeader = getHeaderValue(req.headers, 'x-forwarded-proto');
   const protoRaw = protoHeader.split(',')[0]?.trim().toLowerCase() || req.protocol || 'http';
   const proto = protoRaw === 'https' ? 'https' : 'http';
@@ -132,11 +168,29 @@ export function getRequestOrigin(req: NodeHttpRequestLike, fallbackPort = 3000):
     getHeaderValue(req.headers, 'host') ||
     '';
   const candidateHost = rawHost.split(',')[0]?.trim() || '';
+  const candidateHostNoPort = extractHostNoPort(candidateHost);
+  const hasTrustedCustomHost =
+    isTrustedOriginHost(candidateHost) && !isEphemeralHostName(candidateHostNoPort);
+
+  const configured = (process.env.APP_URL || process.env.VITE_SITE_URL || '').trim();
+  const normalizedConfigured = configured ? normalizeOriginUrl(configured) : null;
+  if (normalizedConfigured) {
+    const configuredHost = extractHostNoPort(new URL(normalizedConfigured).host);
+    // Do not let a stale vercel.app / localhost / run.app env var override a real custom production domain
+    if (!(hasTrustedCustomHost && isEphemeralHostName(configuredHost))) {
+      return normalizedConfigured;
+    }
+  }
+
   if (isTrustedOriginHost(candidateHost)) {
+    if (isCanonicalPrabuHost(candidateHostNoPort)) {
+      return CANONICAL_PRABU_ORIGIN;
+    }
     return `${proto}://${candidateHost}`;
   }
+
   if (process.env.VERCEL === '1' || process.env.VERCEL_ENV === 'production') {
-    return 'https://www.prabu-sakti.com';
+    return CANONICAL_PRABU_ORIGIN;
   }
   return `http://localhost:${fallbackPort}`;
 }
