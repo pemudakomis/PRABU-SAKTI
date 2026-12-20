@@ -7,7 +7,13 @@ import {
   loadFirebaseTarget,
   queryFirestorePublicStrict,
 } from './firebaseRest.js';
-import { BOOTSTRAP_DEFAULT_SITE_SETTING } from './publicBootstrap.js';
+import {
+  BOOTSTRAP_DEFAULT_SITE_SETTING,
+  buildInlineBootstrapPayload,
+  generatePublicBootstrapData,
+  selectBootstrapHeroArticle,
+  type BootstrapArticleLike,
+} from './publicBootstrap.js';
 import { SERVER_DEFAULT_OG_IMAGE_PATH } from './seoXml.js';
 
 export interface SeoPageMetadata {
@@ -20,6 +26,20 @@ export interface SeoPageMetadata {
   ogImageHeight?: number;
   noindex: boolean;
   jsonLd: Array<Record<string, unknown>>;
+}
+
+export interface HtmlPreloadImageHint {
+  href: string;
+  imageSrcSet?: string;
+  imageSizes?: string;
+  preconnectOrigin?: string;
+  referrerPolicy?: 'no-referrer';
+}
+
+export interface HtmlPerformanceHints {
+  preloadImage?: HtmlPreloadImageHint | null;
+  inlineBootstrap?: Record<string, unknown> | null;
+  ssrShellHtml?: string | null;
 }
 
 export type SeoPageResolution =
@@ -295,10 +315,196 @@ function sanitizeJsonLdScriptContent(obj: Record<string, unknown>): string {
     .replace(/&/g, '\\u0026');
 }
 
+const SERVER_CLOUDINARY_UPLOAD_RE =
+  /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.*)$/i;
+const SERVER_CLOUDINARY_TRANSFORM_RE =
+  /^(?:[^/]*,[^/]*\/|(?:w|h|c|f|q|g|ar|dpr|e|t|fl|bo|b|co|l|u|o|r|x|y|z|a)_[^/]+\/)/i;
+const DEFAULT_PRECONNECTED_ORIGINS = new Set([
+  'https://res.cloudinary.com',
+  'https://fonts.googleapis.com',
+  'https://fonts.gstatic.com',
+]);
+
+export function optimizeServerCloudinaryUrl(url: string, width: number): string {
+  const trimmed = url.trim();
+  const safeWidth = Math.max(160, Math.min(2400, Math.round(width)));
+  const match = SERVER_CLOUDINARY_UPLOAD_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const [, prefix, rest] = match;
+  if (!rest || SERVER_CLOUDINARY_TRANSFORM_RE.test(rest)) {
+    return trimmed;
+  }
+  return `${prefix}f_auto,q_auto,c_limit,w_${safeWidth}/${rest}`;
+}
+
+export function buildHeroPreloadImageHint(
+  rawImageUrl: string | null | undefined,
+  sizesAttr: string,
+  pageOrigin: string
+): HtmlPreloadImageHint | null {
+  const trimmed = typeof rawImageUrl === 'string' ? rawImageUrl.trim() : '';
+  if (!trimmed || /^data:/i.test(trimmed) || /^\/\//.test(trimmed)) return null;
+
+  if (trimmed.startsWith('/')) {
+    return { href: trimmed };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+
+  const cldMatch = SERVER_CLOUDINARY_UPLOAD_RE.exec(trimmed);
+  if (cldMatch && cldMatch[2] && !SERVER_CLOUDINARY_TRANSFORM_RE.test(cldMatch[2])) {
+    const widths = [480, 640, 768, 960, 1200];
+    return {
+      href: optimizeServerCloudinaryUrl(trimmed, 768),
+      imageSrcSet: widths.map((w) => `${optimizeServerCloudinaryUrl(trimmed, w)} ${w}w`).join(', '),
+      imageSizes: sizesAttr,
+      referrerPolicy: 'no-referrer',
+    };
+  }
+
+  const cleanPageOrigin = pageOrigin.replace(/\/$/, '');
+  const needsPreconnect =
+    parsed.origin !== cleanPageOrigin && !DEFAULT_PRECONNECTED_ORIGINS.has(parsed.origin);
+
+  return {
+    href: trimmed,
+    ...(needsPreconnect ? { preconnectOrigin: parsed.origin } : {}),
+    referrerPolicy: 'no-referrer',
+  };
+}
+
+function formatServerWibDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const formatted = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+  return `${formatted} WIB`;
+}
+
+function getServerOriginLabel(origin: string | undefined): string {
+  switch (origin) {
+    case 'ORGANIZATION':
+      return 'Rilis Organisasi';
+    case 'PARTNER':
+      return 'Konten Mitra';
+    default:
+      return 'Liputan Redaksi';
+  }
+}
+
+export function buildHomeSsrShellHtml(options: {
+  tagline: string;
+  breakingEnabled: boolean;
+  hero: BootstrapArticleLike;
+  preloadImage: HtmlPreloadImageHint | null;
+}): string {
+  const { tagline, breakingEnabled, hero, preloadImage } = options;
+  const slug = String(hero.slug ?? '').trim();
+  const title = String(hero.title ?? '').trim();
+  if (!slug || !title) return '';
+
+  const excerpt = String(hero.excerpt ?? '').trim();
+  const categoryName = String(hero.categoryName ?? 'Berita').trim();
+  const categorySlug = String(hero.categorySlug ?? 'nasional').trim();
+  const authorName = String(hero.authorName ?? 'Redaksi PRABU SAKTI').trim();
+  const authorSlug = String(hero.authorSlug ?? 'redaksi').trim();
+  const originLabel = getServerOriginLabel(
+    typeof hero.contentOrigin === 'string' ? hero.contentOrigin : undefined
+  );
+  const pubDate = formatServerWibDate(
+    String(hero.publishedAt ?? hero.createdAt ?? '')
+  );
+  const readingMinutes = Math.max(1, Number(hero.readingTimeMinutes ?? 1) || 1);
+  const imageAlt = String(hero.featuredImageAlt ?? title).trim();
+  const articleHref = `/berita/${encodeURIComponent(slug)}`;
+
+  const imageBlock = preloadImage?.href
+    ? `<img src="${escapeHtmlAttr(preloadImage.href)}"${preloadImage.imageSrcSet ? ` srcset="${escapeHtmlAttr(preloadImage.imageSrcSet)}"` : ''}${preloadImage.imageSizes ? ` sizes="${escapeHtmlAttr(preloadImage.imageSizes)}"` : ''} alt="${escapeHtmlAttr(imageAlt)}" width="1200" height="675" referrerpolicy="no-referrer" loading="eager" fetchpriority="high" decoding="async" class="w-full h-full object-cover" />`
+    : `<div class="w-full h-full bg-gradient-to-br from-[#081B3A] via-[#0F2B57] to-[#172033]"></div>`;
+
+  const tickerBlock = breakingEnabled
+    ? `<section aria-label="Ticker berita terbaru" class="bg-[#B52335] text-white border-b border-[#081B3A]/20"><div class="max-w-7xl mx-auto px-4 sm:px-6 h-12 flex items-center gap-3"><span class="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider bg-[#081B3A] text-white px-2.5 py-1 rounded shrink-0">${hero.isBreaking ? 'Breaking' : 'Terkini'}</span><div class="flex-1 min-w-0 overflow-hidden"><a href="${escapeHtmlAttr(articleHref)}" class="inline-flex items-center gap-2 text-sm font-medium text-white whitespace-nowrap px-3 py-2 min-h-[44px]"><span class="text-[11px] font-mono-tabular uppercase tracking-wider text-[#FEF3C7] font-semibold">${escapeHtmlAttr(hero.isBreaking ? 'Breaking' : categoryName)}</span><span>${escapeHtmlAttr(title)}</span></a></div></div></section>`
+    : '';
+
+  return `<div class="min-h-dvh flex flex-col bg-white text-[#172033]"><div class="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]"><div class="max-w-7xl mx-auto prabu-safe-x py-2 flex items-center justify-between gap-4"><p class="truncate">${escapeHtmlAttr(tagline)}</p></div></div><header class="sticky top-0 z-40 bg-[#081B3A] text-white border-b border-[#C8A45D]/40"><div class="max-w-7xl mx-auto prabu-safe-x h-16 flex items-center justify-between gap-4"><a href="/" aria-label="Beranda PRABU SAKTI" class="inline-flex items-center gap-2.5 shrink-0"><span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#081B3A] ring-1 ring-[#C8A45D]/60 overflow-hidden shrink-0"><picture><source type="image/webp" srcset="/assets/prabu-logo-72.webp 1x, /assets/prabu-logo-72.webp 2x" /><img src="/assets/prabu-logo-72.png" alt="Logo Lencana PRABU SAKTI" class="h-9 w-9 rounded-full object-contain bg-[#081B3A]" width="36" height="36" decoding="async" /></picture></span><span class="font-editorial text-lg sm:text-xl font-bold tracking-wide text-white whitespace-nowrap">PRABU SAKTI</span></a></div></header><main id="main-content" class="flex-1">${tickerBlock}<section class="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-10 border-b border-slate-200"><div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch"><div class="lg:col-span-7"><a href="${escapeHtmlAttr(articleHref)}" class="block group"><div class="aspect-[16/9] rounded-md border border-slate-200 overflow-hidden bg-slate-100">${imageBlock}</div></a></div><div class="lg:col-span-5 flex flex-col justify-center"><div class="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3"><span class="font-semibold uppercase tracking-wider text-[#B52335]">Berita Utama</span><span aria-hidden="true">·</span><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}" class="font-semibold text-[#081B3A]">${escapeHtmlAttr(categoryName)}</a><span aria-hidden="true">·</span><span>${escapeHtmlAttr(originLabel)}</span></div><h1 class="font-editorial text-2xl sm:text-3xl lg:text-[2.25rem] font-bold leading-tight text-[#081B3A] text-balance mb-4"><a href="${escapeHtmlAttr(articleHref)}">${escapeHtmlAttr(title)}</a></h1>${excerpt ? `<p class="text-base text-[#172033]/85 leading-relaxed mb-5">${escapeHtmlAttr(excerpt)}</p>` : ''}<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] pt-4 border-t border-slate-200"><a href="/penulis/${escapeHtmlAttr(encodeURIComponent(authorSlug))}" class="font-medium text-[#172033]">${escapeHtmlAttr(authorName)}</a>${pubDate ? `<span aria-hidden="true">·</span><time class="font-mono-tabular">${escapeHtmlAttr(pubDate)}</time>` : ''}<span aria-hidden="true">·</span><span>${readingMinutes} menit baca</span></div></div></div></section></main></div>`;
+}
+
+export async function buildPagePerformanceHints(
+  kind: string,
+  slug: string | undefined,
+  origin: string
+): Promise<HtmlPerformanceHints | undefined> {
+  if (kind !== 'home' && kind !== 'article') return undefined;
+  try {
+    const fullBootstrap = await generatePublicBootstrapData();
+    const allArticles = Array.isArray(fullBootstrap.articles)
+      ? (fullBootstrap.articles as BootstrapArticleLike[])
+      : [];
+    const inlineBootstrap = buildInlineBootstrapPayload(fullBootstrap, {
+      focusArticleSlug: kind === 'article' ? slug : undefined,
+    });
+
+    if (kind === 'home') {
+      const hero = selectBootstrapHeroArticle(allArticles);
+      const sizesAttr = '(min-width: 1280px) 728px, (min-width: 1024px) 58vw, calc(100vw - 2rem)';
+      const preloadImage = hero
+        ? buildHeroPreloadImageHint(
+            typeof hero.featuredImageUrl === 'string' ? hero.featuredImageUrl : undefined,
+            sizesAttr,
+            origin
+          )
+        : null;
+      const siteSettings = (fullBootstrap.siteSettings ??
+        BOOTSTRAP_DEFAULT_SITE_SETTING) as Record<string, unknown>;
+      const ssrShellHtml = hero
+        ? buildHomeSsrShellHtml({
+            tagline: String(siteSettings.tagline ?? BOOTSTRAP_DEFAULT_SITE_SETTING.tagline),
+            breakingEnabled: Boolean(siteSettings.breakingBannerEnabled ?? true),
+            hero,
+            preloadImage,
+          })
+        : null;
+
+      return { preloadImage, inlineBootstrap, ssrShellHtml };
+    }
+
+    const cleanSlug = (slug ?? '').trim().toLowerCase();
+    const matched = cleanSlug
+      ? allArticles.find((a) => String(a.slug ?? '').toLowerCase() === cleanSlug)
+      : undefined;
+    const sizesAttr = '(min-width: 1280px) 780px, (min-width: 1024px) 64vw, calc(100vw - 2rem)';
+    const preloadImage = matched
+      ? buildHeroPreloadImageHint(
+          typeof matched.featuredImageUrl === 'string' ? matched.featuredImageUrl : undefined,
+          sizesAttr,
+          origin
+        )
+      : null;
+
+    return { preloadImage, inlineBootstrap };
+  } catch {
+    return undefined;
+  }
+}
+
 export function injectSeoIntoHtml(
   htmlTemplate: string,
   meta: SeoPageMetadata,
-  envOverrides?: { gscToken?: string; gaId?: string }
+  envOverrides?: { gscToken?: string; gaId?: string },
+  perfHints?: HtmlPerformanceHints
 ): string {
   let nextHtml = htmlTemplate
     .replace(/<title>[\s\S]*?<\/title>\s*/gi, '')
@@ -306,7 +512,8 @@ export function injectSeoIntoHtml(
     .replace(/<link\b[^>]*\brel=["']canonical["'][^>]*\/?>\s*/gi, '')
     .replace(/<meta\b[^>]*\bproperty=["']og:[^"']+["'][^>]*\/?>\s*/gi, '')
     .replace(/<meta\b[^>]*\bname=["']twitter:[^"']+["'][^>]*\/?>\s*/gi, '')
-    .replace(/<script\b[^>]*\btype=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>\s*/gi, '');
+    .replace(/<script\b[^>]*\btype=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>\s*/gi, '')
+    .replace(/<script\b[^>]*\bid=["']__PRABU_BOOTSTRAP__["'][^>]*>[\s\S]*?<\/script>\s*/gi, '');
 
   const rawGsc = (
     envOverrides?.gscToken ??
@@ -371,6 +578,22 @@ export function injectSeoIntoHtml(
     );
   }
 
+  if (perfHints?.preloadImage?.preconnectOrigin) {
+    const preconnectHref = perfHints.preloadImage.preconnectOrigin;
+    if (!nextHtml.includes(`href="${preconnectHref}"`)) {
+      headLines.push(
+        `    <link rel="preconnect" href="${escapeHtmlAttr(preconnectHref)}" />`
+      );
+    }
+  }
+
+  if (perfHints?.preloadImage?.href) {
+    const preload = perfHints.preloadImage;
+    headLines.push(
+      `    <link rel="preload" as="image" fetchpriority="high" href="${escapeHtmlAttr(preload.href)}"${preload.imageSrcSet ? ` imagesrcset="${escapeHtmlAttr(preload.imageSrcSet)}"` : ''}${preload.imageSizes ? ` imagesizes="${escapeHtmlAttr(preload.imageSizes)}"` : ''}${preload.referrerPolicy ? ` referrerpolicy="${preload.referrerPolicy}"` : ''} />`
+    );
+  }
+
   if (!meta.noindex && meta.jsonLd.length > 0) {
     for (const item of meta.jsonLd) {
       headLines.push(
@@ -379,11 +602,25 @@ export function injectSeoIntoHtml(
     }
   }
 
-  const headBlock = `${headLines.join('\n')}\n  </head>`;
-  if (/<\/head>/i.test(nextHtml)) {
-    return nextHtml.replace(/<\/head>/i, () => headBlock);
+  if (perfHints?.inlineBootstrap) {
+    headLines.push(
+      `    <script id="__PRABU_BOOTSTRAP__" type="application/json">${sanitizeJsonLdScriptContent(perfHints.inlineBootstrap)}</script>`
+    );
   }
-  return `${headLines.join('\n')}\n${nextHtml}`;
+
+  const headBlock = `${headLines.join('\n')}\n  </head>`;
+  let outputHtml = /<\/head>/i.test(nextHtml)
+    ? nextHtml.replace(/<\/head>/i, () => headBlock)
+    : `${headLines.join('\n')}\n${nextHtml}`;
+
+  if (perfHints?.ssrShellHtml) {
+    outputHtml = outputHtml.replace(
+      /<div\s+id=["']root["']\s*><\/div>/i,
+      () => `<div id="root">${perfHints.ssrShellHtml}</div>`
+    );
+  }
+
+  return outputHtml;
 }
 
 const SITE_META_CACHE_TTL_MS = 300_000;

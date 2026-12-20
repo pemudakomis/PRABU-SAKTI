@@ -1,5 +1,6 @@
 import {
   applySecurityHeaders,
+  buildPagePerformanceHints,
   buildRobotsTxt,
   generatePublicBootstrapData,
   getRequestOrigin,
@@ -50,7 +51,10 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
     const rawPage = Number.parseInt(getQueryParam(req, 'page') || '1', 10);
     const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
 
-    const resolution = await resolvePublicPageSeo(origin, { kind, slug, page });
+    const [resolution, perfHints] = await Promise.all([
+      resolvePublicPageSeo(origin, { kind, slug, page }),
+      buildPagePerformanceHints(kind, slug, origin),
+    ]);
     if (resolution.kind === 'redirect') {
       applySecurityHeaders(res);
       res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=900');
@@ -61,7 +65,12 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
     }
 
     const templateHtml = await loadBuiltSpaHtmlTemplate(origin);
-    const finalHtml = injectSeoIntoHtml(templateHtml, resolution.meta);
+    const finalHtml = injectSeoIntoHtml(
+      templateHtml,
+      resolution.meta,
+      undefined,
+      resolution.status === 200 ? perfHints : undefined
+    );
     res.setHeader('Cache-Control', resolution.cacheControl);
     sendText(res, resolution.status, 'text/html', finalHtml);
     return;

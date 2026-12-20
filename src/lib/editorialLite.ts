@@ -346,7 +346,7 @@ export function optimizeCloudinaryUrl(url: string, width: number): string {
   if (!rest || CLOUDINARY_EXISTING_TRANSFORM_RE.test(rest)) {
     return trimmed;
   }
-  return `${prefix}f_auto,q_auto:good,c_limit,w_${safeWidth}/${rest}`;
+  return `${prefix}f_auto,q_auto,c_limit,w_${safeWidth}/${rest}`;
 }
 
 export function buildResponsiveImageProps(

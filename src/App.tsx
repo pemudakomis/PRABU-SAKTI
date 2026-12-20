@@ -10,8 +10,9 @@ import {
 } from './lib/publicDefaults';
 import { useDocumentSeo } from './lib/seo';
 import {
+  fetchFullPublicBootstrapFromEndpoint,
   fetchPublicBootstrap,
-} from './services/publicApi';
+} from './services/publicBootstrapClient';
 import type {
   Article,
   Author,
@@ -136,28 +137,65 @@ function AppShell() {
 
   const publicDataLoadedRef = React.useRef(false);
   const publicDataDirtyRef = React.useRef(false);
+  const fullArchiveHydratedRef = React.useRef(false);
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+
+  const applyBootstrapPayload = useCallback((boot: {
+    siteSettings: SiteSetting;
+    categories: Category[];
+    articles: Article[];
+    socialActivities: SocialActivity[];
+    viewTotals?: Record<string, number>;
+    isSampleData: boolean;
+  }) => {
+    setSiteSettings(boot.siteSettings);
+    setCategories(boot.categories);
+    setArticles(boot.articles);
+    setIsSampleData(boot.isSampleData);
+    setActivities(boot.socialActivities);
+    if (boot.viewTotals) {
+      setViewTotals(new Map(Object.entries(boot.viewTotals)));
+    }
+  }, []);
+
+  const scheduleFullArchiveHydration = useCallback(() => {
+    if (fullArchiveHydratedRef.current || typeof window === 'undefined') return;
+    fullArchiveHydratedRef.current = true;
+    const run = () => {
+      void fetchFullPublicBootstrapFromEndpoint().then((full) => {
+        if (full && !publicDataDirtyRef.current) {
+          applyBootstrapPayload(full);
+        }
+      });
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      win.requestIdleCallback(run, { timeout: 2500 });
+    } else {
+      window.setTimeout(run, 1500);
+    }
+  }, [applyBootstrapPayload]);
 
   const loadPublicData = useCallback(async (options?: { bypassBootstrap?: boolean }) => {
     setPublicError(false);
     try {
       const boot = await fetchPublicBootstrap(options);
-      setSiteSettings(boot.siteSettings);
-      setCategories(boot.categories);
-      setArticles(boot.articles);
-      setIsSampleData(boot.isSampleData);
-      setActivities(boot.socialActivities);
-      if (boot.viewTotals) {
-        setViewTotals(new Map(Object.entries(boot.viewTotals)));
-      }
+      applyBootstrapPayload(boot);
       publicDataLoadedRef.current = true;
       publicDataDirtyRef.current = false;
+      if (boot.truncated) {
+        scheduleFullArchiveHydration();
+      } else {
+        fullArchiveHydratedRef.current = true;
+      }
     } catch {
       setPublicError(true);
     } finally {
       setPublicLoading(false);
     }
-  }, []);
+  }, [applyBootstrapPayload, scheduleFullArchiveHydration]);
 
   useEffect(() => {
     if (!isAdminRoute && (!publicDataLoadedRef.current || publicDataDirtyRef.current)) {
@@ -214,6 +252,7 @@ function AppShell() {
           onDatabaseMutated={() => {
             setSecondaryLoaded(false);
             publicDataDirtyRef.current = true;
+            fullArchiveHydratedRef.current = false;
             void import('./services/publicSecondaryApi').then((api) =>
               api.invalidatePublicSecondaryCache()
             );

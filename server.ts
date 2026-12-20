@@ -5,6 +5,7 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
   applySecurityHeaders,
+  buildPagePerformanceHints,
   buildRobotsTxt,
   checkServerHealth,
   destroyMediaAssetServer,
@@ -105,7 +106,10 @@ app.get('/api/seo', async (req, res) => {
       10
     );
     const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
-    const resolution = await resolvePublicPageSeo(origin, { kind, slug, page });
+    const [resolution, perfHints] = await Promise.all([
+      resolvePublicPageSeo(origin, { kind, slug, page }),
+      buildPagePerformanceHints(kind, slug, origin),
+    ]);
     if (resolution.kind === 'redirect') {
       res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
       return res.redirect(301, resolution.location);
@@ -115,7 +119,14 @@ app.get('/api/seo', async (req, res) => {
     return res
       .status(resolution.status)
       .type('text/html')
-      .send(injectSeoIntoHtml(templateHtml, resolution.meta));
+      .send(
+        injectSeoIntoHtml(
+          templateHtml,
+          resolution.meta,
+          undefined,
+          resolution.status === 200 ? perfHints : undefined
+        )
+      );
   }
   if (type === 'robots') {
     return res.type('text/plain').send(buildRobotsTxt(origin));
@@ -272,14 +283,22 @@ async function startServer() {
           10
         );
         const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
-        const resolution = await resolvePublicPageSeo(origin, { ...route, page });
+        const [resolution, perfHints] = await Promise.all([
+          resolvePublicPageSeo(origin, { ...route, page }),
+          buildPagePerformanceHints(route.kind, route.slug, origin),
+        ]);
         if (resolution.kind === 'redirect') {
           return res.redirect(301, resolution.location);
         }
         const indexPath = path.resolve(process.cwd(), 'index.html');
         const rawHtml = fs.readFileSync(indexPath, 'utf8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-        const finalHtml = injectSeoIntoHtml(transformed, resolution.meta);
+        const finalHtml = injectSeoIntoHtml(
+          transformed,
+          resolution.meta,
+          undefined,
+          resolution.status === 200 ? perfHints : undefined
+        );
         res.setHeader('Cache-Control', resolution.cacheControl);
         return res.status(resolution.status).type('text/html').send(finalHtml);
       } catch (err) {
@@ -316,7 +335,10 @@ async function startServer() {
         10
       );
       const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
-      const resolution = await resolvePublicPageSeo(origin, { ...route, page });
+      const [resolution, perfHints] = await Promise.all([
+        resolvePublicPageSeo(origin, { ...route, page }),
+        buildPagePerformanceHints(route.kind, route.slug, origin),
+      ]);
       if (resolution.kind === 'redirect') {
         return res.redirect(301, resolution.location);
       }
@@ -325,7 +347,14 @@ async function startServer() {
       return res
         .status(resolution.status)
         .type('text/html')
-        .send(injectSeoIntoHtml(templateHtml, resolution.meta));
+        .send(
+          injectSeoIntoHtml(
+            templateHtml,
+            resolution.meta,
+            undefined,
+            resolution.status === 200 ? perfHints : undefined
+          )
+        );
     });
   }
 

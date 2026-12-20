@@ -52,6 +52,9 @@ import {
   markChunkReloadAttempt,
 } from './lazyWithRetry';
 import {
+  buildHeroPreloadImageHint,
+  buildHomeSsrShellHtml,
+  buildInlineBootstrapPayload,
   buildNewsSitemapXml,
   buildRobotsTxt,
   buildRssFeedXml,
@@ -71,6 +74,7 @@ import {
   recordArticleViewServer,
   resolvePublicPageSeo,
   resolveXmlFeedHttpResponse,
+  selectBootstrapHeroArticle,
   SERVER_DEFAULT_OG_IMAGE_PATH,
   signCloudinaryParams,
   validateMediaPayload,
@@ -659,7 +663,7 @@ test('optimizeCloudinaryUrl and buildResponsiveImageProps generate responsive AV
   const raw = 'https://res.cloudinary.com/gurizvn2/image/upload/v1796633002/c3bht1ixllcnmvtntgc3.jpg';
   assert.equal(
     optimizeCloudinaryUrl(raw, 768),
-    'https://res.cloudinary.com/gurizvn2/image/upload/f_auto,q_auto:good,c_limit,w_768/v1796633002/c3bht1ixllcnmvtntgc3.jpg'
+    'https://res.cloudinary.com/gurizvn2/image/upload/f_auto,q_auto,c_limit,w_768/v1796633002/c3bht1ixllcnmvtntgc3.jpg'
   );
 
   const responsive = buildResponsiveImageProps(raw, {
@@ -669,7 +673,7 @@ test('optimizeCloudinaryUrl and buildResponsiveImageProps generate responsive AV
   });
   assert.equal(
     responsive.src,
-    'https://res.cloudinary.com/gurizvn2/image/upload/f_auto,q_auto:good,c_limit,w_720/v1796633002/c3bht1ixllcnmvtntgc3.jpg'
+    'https://res.cloudinary.com/gurizvn2/image/upload/f_auto,q_auto,c_limit,w_720/v1796633002/c3bht1ixllcnmvtntgc3.jpg'
   );
   assert.ok(responsive.srcSet?.includes('w_480/v1796633002/c3bht1ixllcnmvtntgc3.jpg 480w'));
   assert.ok(responsive.srcSet?.includes('w_1200/v1796633002/c3bht1ixllcnmvtntgc3.jpg 1200w'));
@@ -1229,6 +1233,117 @@ test('canonical URL validation, all-tag checks, payload byte guard, and fallback
   };
   assert.ok(estimateArticlePayloadBytes(overLimitPayload) > 840_000);
 });
+
+test('inline bootstrap caps payload size, hero preload adds dynamic preconnect safely, and SSR shell escapes XSS', () => {
+  const articles = Array.from({ length: 20 }, (_, i) => ({
+    id: `art-${i + 1}`,
+    slug: `berita-${i + 1}`,
+    title: `Berita Nomor ${i + 1}`,
+    contentOrigin: i === 15 ? 'NEWSROOM' : 'ORGANIZATION',
+    isHeadline: i === 15,
+    featuredImageUrl: 'https://cloud.jpnn.com/photo/sample.jpg',
+    excerpt: 'Ringkasan singkat.',
+    categoryName: 'Politik',
+    categorySlug: 'politik',
+    authorName: 'Redaksi',
+    authorSlug: 'redaksi',
+    publishedAt: '2026-12-20T02:00:00.000Z',
+    readingTimeMinutes: 2,
+  }));
+  const activities = Array.from({ length: 10 }, (_, i) => ({
+    id: `act-${i + 1}`,
+    slug: `aksi-${i + 1}`,
+  }));
+  const viewTotals = Object.fromEntries(articles.map((a, i) => [a.id, i + 1]));
+
+  const hero = selectBootstrapHeroArticle(articles);
+  assert.equal(hero?.id, 'art-16');
+
+  const compact = buildInlineBootstrapPayload(
+    { ok: true, articles, socialActivities: activities, viewTotals },
+    { focusArticleSlug: 'berita-19' }
+  );
+  assert.equal((compact.articles as unknown[]).length, 12);
+  assert.equal((compact.socialActivities as unknown[]).length, 6);
+  assert.equal(compact.truncated, true);
+  assert.equal(
+    (compact.articles as Array<{ slug: string }>).some((a) => a.slug === 'berita-19'),
+    true
+  );
+  assert.equal(
+    (compact.articles as Array<{ id: string }>).some((a) => a.id === 'art-16'),
+    true
+  );
+
+  // External hero image gets preconnect + referrerPolicy; Cloudinary gets responsive srcSet
+  const externalHint = buildHeroPreloadImageHint(
+    'https://cloud.jpnn.com/photo/sample.jpg',
+    '(min-width: 1280px) 728px, 100vw',
+    'https://www.prabu-sakti.com'
+  );
+  assert.equal(externalHint?.preconnectOrigin, 'https://cloud.jpnn.com');
+  assert.equal(externalHint?.referrerPolicy, 'no-referrer');
+  assert.equal(externalHint?.imageSrcSet, undefined);
+
+  const cldHint = buildHeroPreloadImageHint(
+    'https://res.cloudinary.com/gurizvn2/image/upload/v1796633002/c3bht1ixllcnmvtntgc3.jpg',
+    '(min-width: 1280px) 728px, 100vw',
+    'https://www.prabu-sakti.com'
+  );
+  assert.equal(cldHint?.preconnectOrigin, undefined);
+  assert.ok(cldHint?.href.includes('f_auto,q_auto,c_limit,w_768/'));
+  assert.ok(cldHint?.imageSrcSet?.includes('w_1200/'));
+  assert.equal(buildHeroPreloadImageHint('data:image/png;base64,abc', '100vw', 'https://www.prabu-sakti.com'), null);
+  assert.equal(buildHeroPreloadImageHint('javascript:alert(1)', '100vw', 'https://www.prabu-sakti.com'), null);
+
+  const xssHero = {
+    ...articles[0],
+    title: 'Judul <script>alert(1)</script> & Uji',
+    excerpt: 'Ringkasan "</script>aman',
+  };
+  const ssrShell = buildHomeSsrShellHtml({
+    tagline: 'Portal Berita',
+    breakingEnabled: true,
+    hero: xssHero,
+    preloadImage: externalHint,
+  });
+  assert.equal(ssrShell.includes('<script>alert(1)</script>'), false);
+  assert.equal(ssrShell.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true);
+  assert.equal(ssrShell.includes('fetchpriority="high"'), true);
+  assert.equal(ssrShell.includes('referrerpolicy="no-referrer"'), true);
+
+  const template = `<!doctype html><html><head><link rel="preconnect" href="https://res.cloudinary.com" /><title>Old</title></head><body><div id="root"></div></body></html>`;
+  const finalHtml = injectSeoIntoHtml(
+    template,
+    {
+      title: 'PRABU SAKTI',
+      description: 'Portal',
+      canonicalUrl: 'https://www.prabu-sakti.com/',
+      ogType: 'website',
+      ogImage: 'https://www.prabu-sakti.com/assets/prabu-og-default.jpg',
+      noindex: false,
+      jsonLd: [],
+    },
+    undefined,
+    {
+      preloadImage: externalHint,
+      inlineBootstrap: { ok: true, poison: '</script><script>alert(1)' },
+      ssrShellHtml: ssrShell,
+    }
+  );
+  assert.equal(finalHtml.includes('<link rel="preconnect" href="https://cloud.jpnn.com" />'), true);
+  assert.equal(
+    finalHtml.includes(
+      '<link rel="preload" as="image" fetchpriority="high" href="https://cloud.jpnn.com/photo/sample.jpg" referrerpolicy="no-referrer" />'
+    ),
+    true
+  );
+  assert.equal(finalHtml.includes('id="__PRABU_BOOTSTRAP__" type="application/json"'), true);
+  assert.equal(finalHtml.includes('</script><script>alert(1)'), false);
+  assert.equal(finalHtml.includes('\\u003c/script\\u003e'), true);
+  assert.equal(finalHtml.includes('<div id="root"><div class="min-h-dvh'), true);
+});
+
 
 
 

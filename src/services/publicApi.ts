@@ -9,6 +9,8 @@ import type {
   SiteSetting,
   SocialActivity,
 } from '../types/editorial';
+import type { PublicBootstrapPayload } from './publicBootstrapClient';
+export type { PublicBootstrapPayload };
 
 export interface FirestoreRestValue {
   nullValue?: null;
@@ -371,21 +373,6 @@ export async function fetchPublicSocialActivities(): Promise<{
   return { items, isFallback: items.some((a) => Boolean(a.isSample)) };
 }
 
-export interface PublicBootstrapPayload {
-  ok: boolean;
-  siteSettings: SiteSetting;
-  categories: Category[];
-  articles: Article[];
-  socialActivities: SocialActivity[];
-  viewTotals?: Record<string, number>;
-  isSampleData: boolean;
-}
-
-declare global {
-  interface Window {
-    __PRABU_BOOT__?: Promise<PublicBootstrapPayload | null>;
-  }
-}
 
 let inflightPublicBootstrap: Promise<PublicBootstrapPayload> | null = null;
 

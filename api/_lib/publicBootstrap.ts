@@ -341,3 +341,94 @@ export async function generatePublicBootstrapData(options?: {
     }
   }
 }
+
+export const INLINE_BOOTSTRAP_ARTICLE_LIMIT = 12;
+export const INLINE_BOOTSTRAP_SOCIAL_LIMIT = 6;
+
+export type BootstrapArticleLike = Record<string, unknown> & {
+  id?: string;
+  slug?: string;
+  isHeadline?: boolean;
+  contentOrigin?: string;
+  featuredImageUrl?: string;
+};
+
+export function selectBootstrapHeroArticle<T extends BootstrapArticleLike>(articles: T[]): T | null {
+  if (!Array.isArray(articles) || articles.length === 0) return null;
+  const explicitHeadline = articles.find((a) => Boolean(a?.isHeadline));
+  if (explicitHeadline) return explicitHeadline;
+  return articles.find((a) => a?.contentOrigin !== 'ORGANIZATION') ?? articles[0] ?? null;
+}
+
+export function buildInlineBootstrapPayload(
+  fullPayload: Record<string, unknown>,
+  options?: { focusArticleSlug?: string; articleLimit?: number; socialLimit?: number }
+): Record<string, unknown> {
+  const articleLimit = Math.max(1, options?.articleLimit ?? INLINE_BOOTSTRAP_ARTICLE_LIMIT);
+  const socialLimit = Math.max(0, options?.socialLimit ?? INLINE_BOOTSTRAP_SOCIAL_LIMIT);
+  const allArticles = Array.isArray(fullPayload.articles)
+    ? (fullPayload.articles as BootstrapArticleLike[])
+    : [];
+  const allActivities = Array.isArray(fullPayload.socialActivities)
+    ? (fullPayload.socialActivities as Array<Record<string, unknown>>)
+    : [];
+
+  const reserved: BootstrapArticleLike[] = [];
+  const reservedIds = new Set<string>();
+  const pushReserved = (item: BootstrapArticleLike | null | undefined) => {
+    if (!item) return;
+    const key = String(item.id ?? item.slug ?? '');
+    if (key && reservedIds.has(key)) return;
+    if (key) reservedIds.add(key);
+    reserved.push(item);
+  };
+
+  const hero = selectBootstrapHeroArticle(allArticles);
+  pushReserved(hero);
+
+  const focusSlug = options?.focusArticleSlug?.trim().toLowerCase();
+  if (focusSlug) {
+    const focused = allArticles.find((a) => String(a.slug ?? '').toLowerCase() === focusSlug);
+    pushReserved(focused);
+  }
+
+  const selectedArticles: BootstrapArticleLike[] = [];
+  const seenKeys = new Set<string>();
+  for (const item of [...reserved, ...allArticles]) {
+    if (selectedArticles.length >= articleLimit) break;
+    const key = String(item.id ?? item.slug ?? '');
+    if (key && seenKeys.has(key)) continue;
+    if (key) seenKeys.add(key);
+    selectedArticles.push(item);
+  }
+
+  const selectedActivities = allActivities.slice(0, socialLimit);
+  const includedIds = new Set(selectedArticles.map((a) => String(a.id ?? '')).filter(Boolean));
+  const rawViews =
+    fullPayload.viewTotals && typeof fullPayload.viewTotals === 'object'
+      ? (fullPayload.viewTotals as Record<string, number>)
+      : {};
+  const filteredViews: Record<string, number> = {};
+  for (const [id, count] of Object.entries(rawViews)) {
+    if (includedIds.has(id) && Number.isFinite(count) && count > 0) {
+      filteredViews[id] = count;
+    }
+  }
+
+  const truncated =
+    allArticles.length > selectedArticles.length || allActivities.length > selectedActivities.length;
+
+  return {
+    ok: Boolean(fullPayload.ok ?? true),
+    siteSettings: fullPayload.siteSettings ?? BOOTSTRAP_DEFAULT_SITE_SETTING,
+    categories: Array.isArray(fullPayload.categories)
+      ? fullPayload.categories
+      : BOOTSTRAP_DEFAULT_CATEGORIES,
+    articles: selectedArticles,
+    socialActivities: selectedActivities,
+    viewTotals: filteredViews,
+    isSampleData: Boolean(fullPayload.isSampleData),
+    ...(truncated ? { truncated: true } : {}),
+  };
+}
+

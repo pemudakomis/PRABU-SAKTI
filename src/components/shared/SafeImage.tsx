@@ -45,7 +45,7 @@ export function SafeImage({
   }
 
   const responsive = buildResponsiveImageProps(src, {
-    widths: widths ?? (priority ? [480, 720, 960, 1200] : [360, 480, 720]),
+    widths: widths ?? (priority ? [480, 640, 768, 960, 1200] : [320, 480, 640]),
     defaultWidth: priority ? 768 : 480,
     sizes:
       sizes ??

@@ -119,7 +119,7 @@ export function HomePage({
       <div>
         {siteSettings.breakingBannerEnabled && (
           <div
-            className="h-10 bg-[#B52335] border-b border-[#081B3A]/20"
+            className="h-12 bg-[#B52335] border-b border-[#081B3A]/20"
             aria-hidden="true"
           />
         )}

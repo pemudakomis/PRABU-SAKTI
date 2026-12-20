@@ -31,7 +31,7 @@ export function NewsTicker({ articles }: { articles: Article[] }) {
               href={`/berita/${art.slug}`}
               tabIndex={isFirstAppearance ? undefined : -1}
               aria-hidden={isFirstAppearance ? undefined : true}
-              className="inline-flex items-center gap-2 text-sm font-medium text-white hover:underline whitespace-nowrap px-3 py-0.5 rounded focus-visible:outline-2 focus-visible:outline-[#C8A45D]"
+              className="inline-flex items-center gap-2 text-sm font-medium text-white hover:underline whitespace-nowrap px-3 py-2 min-h-[44px] rounded focus-visible:outline-2 focus-visible:outline-[#C8A45D]"
             >
               <span className="text-[11px] font-mono-tabular uppercase tracking-wider text-[#FEF3C7] font-semibold">
                 {activeBreaking ? 'Breaking' : art.categoryName}
@@ -52,7 +52,7 @@ export function NewsTicker({ articles }: { articles: Article[] }) {
       aria-label="Ticker berita terbaru"
       className="bg-[#B52335] text-white border-b border-[#081B3A]/20"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-10 flex items-center gap-3">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-12 flex items-center gap-3">
         <span className="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider bg-[#081B3A] text-white px-2.5 py-1 rounded shrink-0">
           {hasBreaking ? 'Breaking' : 'Terkini'}
         </span>
@@ -72,12 +72,12 @@ export function NewsTicker({ articles }: { articles: Article[] }) {
           onClick={() => setPaused((p) => !p)}
           aria-pressed={paused}
           aria-label={paused ? 'Putar ticker berita' : 'Jeda ticker berita'}
-          className="h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded border border-white/30 text-white hover:bg-white/15 transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[#FEF3C7]"
+          className="h-11 w-11 sm:h-10 sm:w-10 inline-flex items-center justify-center rounded border border-white/30 text-white hover:bg-white/15 transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[#FEF3C7]"
         >
           {paused ? (
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            <Play className="h-4 w-4" aria-hidden="true" />
           ) : (
-            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+            <Pause className="h-4 w-4" aria-hidden="true" />
           )}
         </button>
       </div>
