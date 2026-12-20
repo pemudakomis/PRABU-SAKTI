@@ -4,24 +4,24 @@
 
 ## Navigasi Utama
 
-- [Beranda PRABU SAKTI](https://prabusakti.vercel.app/): Berita utama, berita pilihan redaksi, dan kabar terkini.
-- [PRABU SAKTI PEDULI](https://prabusakti.vercel.app/sosial): Program kemanusiaan, penyaluran bantuan, dan laporan lapangan terverifikasi.
-- [Tentang Kami](https://prabusakti.vercel.app/tentang-kami): Profil platform media dan gerakan sosial PRABU SAKTI.
-- [Susunan Redaksi](https://prabusakti.vercel.app/redaksi): Struktur pengelola dan penanggung jawab pemberitaan.
-- [Kontak Redaksi](https://prabusakti.vercel.app/kontak): Pengajuan hak jawab, koreksi berita, dan koordinasi program sosial.
+- [Beranda PRABU SAKTI](https://www.prabu-sakti.com/): Berita utama, berita pilihan redaksi, dan kabar terkini.
+- [PRABU SAKTI PEDULI](https://www.prabu-sakti.com/sosial): Program kemanusiaan, penyaluran bantuan, dan laporan lapangan terverifikasi.
+- [Tentang Kami](https://www.prabu-sakti.com/tentang-kami): Profil platform media dan gerakan sosial PRABU SAKTI.
+- [Susunan Redaksi](https://www.prabu-sakti.com/redaksi): Struktur pengelola dan penanggung jawab pemberitaan.
+- [Kontak Redaksi](https://www.prabu-sakti.com/kontak): Pengajuan hak jawab, koreksi berita, dan koordinasi program sosial.
 
 ## Rubrik & Pedoman
 
-- [Nasional](https://prabusakti.vercel.app/kategori/nasional): Liputan kebijakan publik dan isu strategis nasional.
-- [Ekonomi](https://prabusakti.vercel.app/kategori/ekonomi): Berita perdagangan, UMKM, dan logistik nasional.
-- [Pendidikan](https://prabusakti.vercel.app/kategori/pendidikan): Perkembangan pendidikan dan literasi masyarakat.
-- [Sosial](https://prabusakti.vercel.app/kategori/sosial): Pemberdayaan komunitas dan kesejahteraan warga.
-- [Pedoman Pemberitaan Media Siber](https://prabusakti.vercel.app/pedoman-pemberitaan): Acuan kode etik jurnalistik dan verifikasi berita.
-- [Kebijakan Koreksi & Hak Jawab](https://prabusakti.vercel.app/kebijakan-koreksi): Prosedur ralat dan pemutakhiran berita.
-- [Kebijakan Privasi](https://prabusakti.vercel.app/kebijakan-privasi): Perlindungan data pengunjung dan penerima program sosial.
+- [Nasional](https://www.prabu-sakti.com/kategori/nasional): Liputan kebijakan publik dan isu strategis nasional.
+- [Ekonomi](https://www.prabu-sakti.com/kategori/ekonomi): Berita perdagangan, UMKM, dan logistik nasional.
+- [Pendidikan](https://www.prabu-sakti.com/kategori/pendidikan): Perkembangan pendidikan dan literasi masyarakat.
+- [Sosial](https://www.prabu-sakti.com/kategori/sosial): Pemberdayaan komunitas dan kesejahteraan warga.
+- [Pedoman Pemberitaan Media Siber](https://www.prabu-sakti.com/pedoman-pemberitaan): Acuan kode etik jurnalistik dan verifikasi berita.
+- [Kebijakan Koreksi & Hak Jawab](https://www.prabu-sakti.com/kebijakan-koreksi): Prosedur ralat dan pemutakhiran berita.
+- [Kebijakan Privasi](https://www.prabu-sakti.com/kebijakan-privasi): Perlindungan data pengunjung dan penerima program sosial.
 
 ## Sindikasi & Indeks
 
-- [RSS Feed (XML)](https://prabusakti.vercel.app/feed.xml): Umpan sindikasi RSS 2.0 berita terbaru.
-- [Sitemap Utama](https://prabusakti.vercel.app/sitemap.xml): Indeks URL berita, rubrik, dan laporan sosial.
-- [News Sitemap](https://prabusakti.vercel.app/news-sitemap.xml): Indeks berita terbit 48 jam terakhir.
+- [RSS Feed (XML)](https://www.prabu-sakti.com/feed.xml): Umpan sindikasi RSS 2.0 berita terbaru.
+- [Sitemap Utama](https://www.prabu-sakti.com/sitemap.xml): Indeks URL berita, rubrik, dan laporan sosial.
+- [News Sitemap](https://www.prabu-sakti.com/news-sitemap.xml): Indeks berita terbit 48 jam terakhir.

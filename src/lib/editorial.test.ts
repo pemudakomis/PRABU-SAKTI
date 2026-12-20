@@ -733,6 +733,8 @@ test('isTrustedOriginHost and getRequestOrigin reject spoofed Host headers', () 
   assert.equal(isTrustedOriginHost('prabusakti.vercel.app'), true);
   assert.equal(isTrustedOriginHost('localhost:3000'), true);
   assert.equal(isTrustedOriginHost('portal.prabusakti.id'), true);
+  assert.equal(isTrustedOriginHost('prabu-sakti.com'), true);
+  assert.equal(isTrustedOriginHost('www.prabu-sakti.com'), true);
   assert.equal(isTrustedOriginHost('evil.attacker.com'), false);
   assert.equal(isTrustedOriginHost('custom-news.id', 'custom-news.id,other.id'), true);
 
@@ -748,6 +750,11 @@ test('isTrustedOriginHost and getRequestOrigin reject spoofed Host headers', () 
       headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'prabusakti.vercel.app' },
     });
     assert.equal(trusted, 'https://prabusakti.vercel.app');
+
+    const customDomain = getRequestOrigin({
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'www.prabu-sakti.com' },
+    });
+    assert.equal(customDomain, 'https://www.prabu-sakti.com');
 
     const spoofed = getRequestOrigin(
       { headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.attacker.com' } },

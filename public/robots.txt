@@ -4,5 +4,5 @@ Disallow: /admin
 Disallow: /api
 Disallow: /pencarian
 
-Sitemap: https://prabusakti.vercel.app/sitemap.xml
-Sitemap: https://prabusakti.vercel.app/news-sitemap.xml
+Sitemap: https://www.prabu-sakti.com/sitemap.xml
+Sitemap: https://www.prabu-sakti.com/news-sitemap.xml

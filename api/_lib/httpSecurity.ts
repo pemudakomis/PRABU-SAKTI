@@ -105,7 +105,9 @@ export function isTrustedOriginHost(hostHeader: string, extraAllowedHostsEnv?: s
     hostNoPort === 'prabusakti.id' ||
     hostNoPort.endsWith('.prabusakti.id') ||
     hostNoPort === 'prabusakti.com' ||
-    hostNoPort.endsWith('.prabusakti.com')
+    hostNoPort.endsWith('.prabusakti.com') ||
+    hostNoPort === 'prabu-sakti.com' ||
+    hostNoPort.endsWith('.prabu-sakti.com')
   ) {
     return true;
   }
@@ -134,7 +136,7 @@ export function getRequestOrigin(req: NodeHttpRequestLike, fallbackPort = 3000):
     return `${proto}://${candidateHost}`;
   }
   if (process.env.VERCEL === '1' || process.env.VERCEL_ENV === 'production') {
-    return 'https://prabusakti.vercel.app';
+    return 'https://www.prabu-sakti.com';
   }
   return `http://localhost:${fallbackPort}`;
 }
