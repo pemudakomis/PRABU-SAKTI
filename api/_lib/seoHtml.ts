@@ -706,6 +706,7 @@ export async function loadBuiltSpaHtmlTemplate(origin: string): Promise<string> 
   }
 
   const candidatePaths = [
+    path.resolve(process.cwd(), 'dist', 'app.html'),
     path.resolve(process.cwd(), 'dist', 'index.html'),
     path.resolve(process.cwd(), 'index.html'),
   ];
@@ -730,17 +731,20 @@ export async function loadBuiltSpaHtmlTemplate(origin: string): Promise<string> 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
     const cleanOrigin = origin.replace(/\/$/, '');
-    const res = await fetch(`${cleanOrigin}/index.html`, {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (res.ok) {
-      const content = await res.text();
-      if (content.includes('</head>')) {
-        cachedBuiltHtmlTemplate = content;
-        return content;
+    for (const fallbackPath of ['/app.html', '/index.html']) {
+      const res = await fetch(`${cleanOrigin}${fallbackPath}`, {
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const content = await res.text();
+        if (content.includes('</head>')) {
+          clearTimeout(timer);
+          cachedBuiltHtmlTemplate = content;
+          return content;
+        }
       }
     }
+    clearTimeout(timer);
   } catch {
     // Minimal safe HTML fallback
   }
