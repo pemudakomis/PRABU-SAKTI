@@ -1461,6 +1461,83 @@ test('inline bootstrap caps payload size, hero preload adds dynamic preconnect s
   assert.equal(finalHtml.includes('<div id="root"><div class="min-h-dvh'), true);
 });
 
+test('firestore.rules isValidArticle keys and featuredImageCaption limit stay synced with articlesService.ts and firebase-blueprint.json', async () => {
+  const fs = await import('node:fs');
+  const rules = fs.readFileSync('firestore.rules', 'utf8');
+  const svc = fs.readFileSync('src/services/firestore/articlesService.ts', 'utf8');
+  const blueprint = JSON.parse(fs.readFileSync('firebase-blueprint.json', 'utf8')) as {
+    entities: { Article: { properties: Record<string, { maxLength?: number }>; required: string[] } };
+  };
+
+  const hasOnlyMatch = rules.match(/function isValidArticle[\s\S]*?hasOnly\(\[([\s\S]*?)\]\)/);
+  const hasAllMatch = rules.match(/function isValidArticle[\s\S]*?hasAll\(\[([\s\S]*?)\]\)/);
+  assert.ok(hasOnlyMatch && hasAllMatch);
+
+  const parseRuleKeys = (raw: string) => [...raw.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const hasOnly = parseRuleKeys(hasOnlyMatch[1]);
+  const hasAll = parseRuleKeys(hasAllMatch[1]);
+
+  const editableMatch = svc.match(/const editableFields = \{([\s\S]*?)\n    \};/);
+  assert.ok(editableMatch);
+  const editableKeys = [...editableMatch[1].matchAll(/^      ([a-zA-Z0-9_]+)(?::|,)/gm)].map(
+    (m) => m[1]
+  );
+  const createKeys = [...new Set([...editableKeys, 'id', 'authorUid', 'publishedAt', 'createdAt', 'updatedAt'])];
+
+  assert.deepEqual(
+    createKeys.filter((k) => !hasOnly.includes(k)),
+    []
+  );
+  assert.deepEqual(
+    hasAll.filter((k) => !createKeys.includes(k)),
+    []
+  );
+  assert.deepEqual(
+    blueprint.entities.Article.required.filter((k) => !hasAll.includes(k)),
+    []
+  );
+
+  // Ensure caption and alt limits match across rules and blueprint
+  assert.equal(rules.includes("optionalString(data, 'featuredImageCaption', 500)"), true);
+  assert.equal(blueprint.entities.Article.properties.featuredImageCaption?.maxLength, 500);
+  assert.equal(rules.includes("optionalString(data, 'featuredImageAlt', 250)"), true);
+  assert.equal(blueprint.entities.Article.properties.featuredImageAlt?.maxLength, 250);
+  assert.equal(rules.includes("optionalString(data, 'seoDescription', 320)"), true);
+  assert.equal(blueprint.entities.Article.properties.seoDescription?.maxLength, 320);
+
+  // Verify the exact failing payload lengths from art-1797870953432-bz9uf pass preflight validation
+  assert.equal(
+    validateArticlePayloadForFirestore({
+      id: 'art-1797870953432-bz9uf',
+      title: 'A'.repeat(96),
+      slug: 'a'.repeat(95),
+      excerpt: 'E'.repeat(137),
+      contentHtml: `<p>${'B'.repeat(1289)}</p>`,
+      contentJson: 'J'.repeat(1686),
+      categoryId: 'cat-sosial',
+      categorySlug: 'sosial',
+      categoryName: 'Sosial',
+      tagSlugs: ['aksi-sosial'],
+      tagNames: ['Aksi Sosial'],
+      authorId: 'author-redaksi-contoh',
+      authorUid: 'ic8SfaNRYZXQ2GiFXahUe5Btged2',
+      authorName: 'Tim Redaksi Prabu Sakti',
+      authorSlug: 'prabusakti',
+      featuredImageUrl: `https://res.cloudinary.com/gurizvn2/image/upload/v1797870953/${'x'.repeat(21)}.jpg`,
+      featuredImageAlt: 'A'.repeat(105),
+      featuredImageCaption: 'C'.repeat(138),
+      sourceAttribution: null,
+      seoTitle: null,
+      seoDescription: 'S'.repeat(153),
+      focusKeyword: 'K'.repeat(20),
+      canonicalUrl: null,
+      ogImageUrl: null,
+      readingTimeMinutes: 2,
+    }),
+    null
+  );
+});
+
 
 
 

@@ -18,6 +18,7 @@ import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import {
   detectRedirectLoop,
   estimateReadingTimeMinutes,
+  estimateUtf8Bytes,
   findSlugConflictId,
   getWibDateKey,
   hasViewedArticleToday,
@@ -366,6 +367,24 @@ export async function saveArticle(params: {
 
   let op = 'init';
   let prevPublishedSlug: string | null = null;
+  let prevDiag = 'none';
+  const ARTICLE_ALLOWED_KEYS = new Set([
+    'id', 'title', 'slug', 'subtitle', 'excerpt', 'contentHtml', 'contentJson',
+    'categoryId', 'categorySlug', 'categoryName', 'tagSlugs', 'tagNames',
+    'authorId', 'authorUid', 'authorName', 'authorSlug',
+    'featuredImageUrl', 'featuredImageAlt', 'featuredImageCaption', 'sourceAttribution',
+    'seoTitle', 'seoDescription', 'focusKeyword', 'canonicalUrl', 'ogImageUrl',
+    'contentOrigin', 'status', 'isBreaking', 'breakingUntil', 'isFeatured', 'isHeadline',
+    'isSample', 'readingTimeMinutes', 'publishedAt', 'scheduledAt', 'deletedAt',
+    'createdAt', 'updatedAt',
+  ]);
+  const ARTICLE_REQUIRED_KEYS = [
+    'id', 'title', 'slug', 'excerpt', 'contentHtml',
+    'categoryId', 'categorySlug', 'categoryName',
+    'authorId', 'authorUid', 'authorName', 'authorSlug',
+    'contentOrigin', 'status', 'isBreaking', 'isFeatured', 'isHeadline',
+    'readingTimeMinutes', 'createdAt', 'updatedAt',
+  ];
   try {
     const articleRef = doc(db, 'articles', id);
     const editableFields = {
@@ -422,6 +441,23 @@ export async function saveArticle(params: {
       const prevData = prevSnap.exists() ? prevSnap.data() : null;
 
       if (prevData) {
+        const prevKeys = Object.keys(prevData);
+        const extraKeys = prevKeys.filter((k) => !ARTICLE_ALLOWED_KEYS.has(k));
+        const missingKeys = ARTICLE_REQUIRED_KEYS.filter((k) => !(k in prevData));
+        const prevCreatedType =
+          prevData.createdAt instanceof Timestamp
+            ? 'ts'
+            : prevData.createdAt === null
+              ? 'null'
+              : typeof prevData.createdAt;
+        const prevPubType =
+          prevData.publishedAt instanceof Timestamp
+            ? 'ts'
+            : prevData.publishedAt === null || prevData.publishedAt === undefined
+              ? 'null'
+              : typeof prevData.publishedAt;
+        prevDiag = `prevStatus=${String(prevData.status ?? '')},prevIdOk=${prevData.id === id},prevAuthUid=${String(prevData.authorUid ?? '')},prevCreated=${prevCreatedType},prevPub=${prevPubType},extra=${extraKeys.join('|') || 'none'},missing=${missingKeys.join('|') || 'none'}`;
+
         if (
           prevData.status === 'PUBLISHED' &&
           prevData.slug &&
@@ -460,7 +496,16 @@ export async function saveArticle(params: {
     }
   } catch (error) {
     const rawMsg = error instanceof Error ? error.message : String(error);
-    const diag = `[op=${op}, id=${id}, slugLen=${cleanSlug.length}, titleLen=${trimmedTitle.length}, excerptLen=${trimmedExcerpt.length}, htmlLen=${cleanHtml.length}, jsonLen=${safeContentJson?.length ?? 0}, imgLen=${trimmedFeaturedImageUrl?.length ?? 0}, altLen=${trimmedFeaturedImageAlt?.length ?? 0}, captionLen=${trimmedFeaturedImageCaption?.length ?? 0}, sourceLen=${trimmedSourceAttribution?.length ?? 0}, seoLen=${trimmedSeoTitle?.length ?? 0}/${trimmedSeoDescription?.length ?? 0}/${trimmedFocusKeyword?.length ?? 0}/${trimmedCanonicalUrl?.length ?? 0}, catId=${params.input.categoryId}, catSlug=${params.input.categorySlug}, authId=${params.input.authorId}, authUid=${params.input.authorUid}, authSlug=${params.input.authorSlug}, tags=${boundedTagSlugs.length}, breaking=${Boolean(safeBreakingUntil)}, sched=${Boolean(safeScheduledAt)}, status=${params.input.status}]`;
+    const imgScheme = trimmedFeaturedImageUrl
+      ? trimmedFeaturedImageUrl.startsWith('data:')
+        ? 'data'
+        : trimmedFeaturedImageUrl.startsWith('/')
+          ? 'path'
+          : trimmedFeaturedImageUrl.split(':')[0] || 'other'
+      : 'none';
+    const capBytes = estimateUtf8Bytes(trimmedFeaturedImageCaption ?? '');
+    const altBytes = estimateUtf8Bytes(trimmedFeaturedImageAlt ?? '');
+    const diag = `[op=${op}, role=${params.actor.role}, id=${id}, slugLen=${cleanSlug.length}, titleLen=${trimmedTitle.length}, subLen=${trimmedSubtitle?.length ?? 0}, excerptLen=${trimmedExcerpt.length}, htmlLen=${cleanHtml.length}, jsonLen=${safeContentJson?.length ?? 0}, img=${imgScheme}:${trimmedFeaturedImageUrl?.length ?? 0}, ogImgLen=${trimmedOgImageUrl?.length ?? 0}, altLen=${trimmedFeaturedImageAlt?.length ?? 0}/${altBytes}B, captionLen=${trimmedFeaturedImageCaption?.length ?? 0}/${capBytes}B, sourceLen=${trimmedSourceAttribution?.length ?? 0}, seoLen=${trimmedSeoTitle?.length ?? 0}/${trimmedSeoDescription?.length ?? 0}/${trimmedFocusKeyword?.length ?? 0}/${trimmedCanonicalUrl?.length ?? 0}, rt=${readingTimeMinutes}, origin=${params.input.contentOrigin}, catId=${params.input.categoryId}, catSlug=${params.input.categorySlug}, catNameLen=${params.input.categoryName.length}, authId=${params.input.authorId}, authUid=${params.input.authorUid}, authSlug=${params.input.authorSlug}, authNameLen=${params.input.authorName.length}, tags=${boundedTagSlugs.length}(${boundedTagSlugs[0]?.length ?? 0}/${boundedTagNames[0]?.length ?? 0}), breaking=${Boolean(safeBreakingUntil)}, sched=${Boolean(safeScheduledAt)}, status=${params.input.status}, ${prevDiag}]`;
     handleFirestoreError(new Error(`${rawMsg} ${diag}`), OperationType.WRITE, `articles/${id}`);
   }
 
