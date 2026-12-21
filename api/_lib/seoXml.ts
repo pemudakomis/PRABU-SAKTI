@@ -381,7 +381,7 @@ export async function generateSitemapXml(origin: string): Promise<string> {
   });
 }
 
-const XML_FEED_CACHE_TTL_MS = 60_000;
+const XML_FEED_CACHE_TTL_MS = 600_000;
 const xmlFeedCache = new Map<string, { expiresAt: number; body: string }>();
 const inflightXmlFeeds = new Map<string, Promise<string>>();
 
@@ -548,7 +548,7 @@ export async function resolveXmlFeedHttpResponse(
     return {
       status: 200,
       contentType,
-      cacheControl: 'public, s-maxage=600, stale-while-revalidate=1200',
+      cacheControl: 'public, s-maxage=1800, stale-while-revalidate=3600',
       body,
     };
   } catch {

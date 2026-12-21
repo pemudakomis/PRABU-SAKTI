@@ -231,7 +231,14 @@ export async function recordArticleView(articleId: string): Promise<void> {
 export async function fetchArticleViewTotals(): Promise<Map<string, number>> {
   const totals = new Map<string, number>();
   try {
-    const snap = await getDocs(query(collection(db, 'articleViewDaily'), limit(300)));
+    let snap;
+    try {
+      snap = await getDocs(
+        query(collection(db, 'articleViewDaily'), orderBy('updatedAt', 'desc'), limit(120))
+      );
+    } catch {
+      snap = await getDocs(query(collection(db, 'articleViewDaily'), limit(120)));
+    }
     for (const d of snap.docs) {
       const data = d.data();
       const articleId = String(data.articleId ?? '');

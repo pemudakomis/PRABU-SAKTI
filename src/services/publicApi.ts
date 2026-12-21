@@ -309,7 +309,15 @@ export async function fetchPublicPublishedArticles(): Promise<{
   return { items, isFallback: items.some((a) => Boolean(a.isSample)) };
 }
 
+const PUBLIC_VIEW_TOTALS_CACHE_TTL_MS = 600_000;
+const PUBLIC_VIEW_DAILY_LIMIT = 120;
+let cachedPublicViewTotals: { expiresAt: number; map: Map<string, number> } | null = null;
+
 export async function fetchPublicArticleViewTotals(): Promise<Map<string, number>> {
+  const now = Date.now();
+  if (cachedPublicViewTotals && cachedPublicViewTotals.expiresAt > now) {
+    return new Map(cachedPublicViewTotals.map);
+  }
   const totals = new Map<string, number>();
   const select = { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] };
   try {
@@ -319,13 +327,13 @@ export async function fetchPublicArticleViewTotals(): Promise<Map<string, number
         from: [{ collectionId: 'articleViewDaily' }],
         select,
         orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
-        limit: 500,
+        limit: PUBLIC_VIEW_DAILY_LIMIT,
       });
     } catch {
       docs = await runPublicQuery({
         from: [{ collectionId: 'articleViewDaily' }],
         select,
-        limit: 500,
+        limit: PUBLIC_VIEW_DAILY_LIMIT,
       });
     }
     for (const { data } of docs) {
@@ -335,10 +343,11 @@ export async function fetchPublicArticleViewTotals(): Promise<Map<string, number
         totals.set(articleId, (totals.get(articleId) ?? 0) + count);
       }
     }
+    cachedPublicViewTotals = { expiresAt: Date.now() + PUBLIC_VIEW_TOTALS_CACHE_TTL_MS, map: totals };
   } catch {
     // Non-blocking
   }
-  return totals;
+  return new Map(totals);
 }
 
 export async function fetchPublicSocialActivities(): Promise<{

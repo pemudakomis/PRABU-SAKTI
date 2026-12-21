@@ -623,7 +623,7 @@ export function injectSeoIntoHtml(
   return outputHtml;
 }
 
-const SITE_META_CACHE_TTL_MS = 300_000;
+const SITE_META_CACHE_TTL_MS = 1_800_000;
 let cachedSiteMetaSummary: {
   expiresAt: number;
   siteName: string;

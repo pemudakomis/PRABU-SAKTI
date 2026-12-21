@@ -88,12 +88,16 @@ export const BOOTSTRAP_DEFAULT_CATEGORIES = [
   updatedAt: '2026-12-05T02:00:00.000Z',
 }));
 
-const BOOTSTRAP_CACHE_TTL_MS = 60_000;
+const BOOTSTRAP_CACHE_TTL_MS = 300_000;
+const VIEW_TOTALS_CACHE_TTL_MS = 900_000;
+const ARTICLE_VIEW_DAILY_SCAN_LIMIT = 120;
 let cachedBootstrap: { expiresAt: number; payload: Record<string, unknown> } | null = null;
+let cachedViewTotals: { expiresAt: number; totals: Record<string, number> } | null = null;
 let inflightBootstrap: Promise<Record<string, unknown>> | null = null;
 
 export function invalidatePublicBootstrapCache(): void {
   cachedBootstrap = null;
+  cachedViewTotals = null;
 }
 
 export async function generatePublicBootstrapData(options?: {
@@ -114,6 +118,8 @@ export async function generatePublicBootstrapData(options?: {
   const toNullableIsoStr = (v: unknown) => (typeof v === 'string' && v ? v : null);
   const saToken = await getOptionalServiceAccountAccessToken();
 
+  const needViewTotals =
+    Boolean(options?.forceRefresh) || !cachedViewTotals || cachedViewTotals.expiresAt <= Date.now();
   const [settingsDocs, catDocs, articleDocs, socialDocs, viewDocs] = await Promise.all([
     runServerPublicQuery({ from: [{ collectionId: 'siteSettings' }], limit: 5 }, 5000, saToken).catch(() => []),
     runServerPublicQuery(
@@ -183,26 +189,28 @@ export async function generatePublicBootstrapData(options?: {
       5000,
       saToken
     ).catch(() => []),
-    runServerPublicQuery(
-      {
-        from: [{ collectionId: 'articleViewDaily' }],
-        select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
-        orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
-        limit: 500,
-      },
-      5000,
-      saToken
-    ).catch(() =>
-      runServerPublicQuery(
-        {
-          from: [{ collectionId: 'articleViewDaily' }],
-          select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
-          limit: 500,
-        },
-        5000,
-        saToken
-      ).catch(() => [])
-    ),
+    needViewTotals
+      ? runServerPublicQuery(
+          {
+            from: [{ collectionId: 'articleViewDaily' }],
+            select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
+            orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
+            limit: ARTICLE_VIEW_DAILY_SCAN_LIMIT,
+          },
+          5000,
+          saToken
+        ).catch(() =>
+          runServerPublicQuery(
+            {
+              from: [{ collectionId: 'articleViewDaily' }],
+              select: { fields: [{ fieldPath: 'articleId' }, { fieldPath: 'count' }] },
+              limit: ARTICLE_VIEW_DAILY_SCAN_LIMIT,
+            },
+            5000,
+            saToken
+          ).catch(() => [])
+        )
+      : Promise.resolve(null),
   ]);
 
   const settingMatch = settingsDocs.find((d) => d.id === 'global') ?? settingsDocs[0];
@@ -307,13 +315,19 @@ export async function generatePublicBootstrapData(options?: {
     .filter((a) => !a.deletedAt)
     .sort((a, b) => b.activityDate.localeCompare(a.activityDate));
 
-  const viewTotals: Record<string, number> = {};
-  for (const { data } of viewDocs) {
-    const articleId = String(data.articleId ?? '');
-    const count = Number(data.count ?? 0);
-    if (articleId && Number.isFinite(count) && count > 0) {
-      viewTotals[articleId] = (viewTotals[articleId] ?? 0) + count;
+  let viewTotals: Record<string, number>;
+  if (viewDocs !== null) {
+    viewTotals = {};
+    for (const { data } of viewDocs) {
+      const articleId = String(data.articleId ?? '');
+      const count = Number(data.count ?? 0);
+      if (articleId && Number.isFinite(count) && count > 0) {
+        viewTotals[articleId] = (viewTotals[articleId] ?? 0) + count;
+      }
     }
+    cachedViewTotals = { expiresAt: Date.now() + VIEW_TOTALS_CACHE_TTL_MS, totals: viewTotals };
+  } else {
+    viewTotals = cachedViewTotals?.totals ?? {};
   }
 
   const payload = {

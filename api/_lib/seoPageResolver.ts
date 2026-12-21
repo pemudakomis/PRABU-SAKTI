@@ -38,7 +38,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 404,
-      cacheControl: 'public, s-maxage=120, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=600, stale-while-revalidate=1800',
       meta: buildNotFoundSeoMeta(cleanOrigin, BOOTSTRAP_DEFAULT_SITE_SETTING.siteName),
     };
   }
@@ -47,7 +47,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=120, stale-while-revalidate=300',
+      cacheControl: 'public, s-maxage=600, stale-while-revalidate=1800',
       meta: {
         title: `Pencarian Berita — ${BOOTSTRAP_DEFAULT_SITE_SETTING.siteName}`,
         description: 'Telusuri arsip berita dan publikasi kegiatan sosial PRABU SAKTI.',
@@ -76,7 +76,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
+      cacheControl: 'public, s-maxage=300, stale-while-revalidate=1800',
       meta: {
         title: `${siteSummary.siteName} — Portal Berita & Aksi Sosial`,
         description: siteSummary.description,
@@ -114,7 +114,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
+      cacheControl: 'public, s-maxage=600, stale-while-revalidate=1800',
       meta: {
         title: `PRABU SAKTI PEDULI — Publikasi Aksi Sosial | ${siteSummary.siteName}`,
         description:
@@ -143,7 +143,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=300, stale-while-revalidate=900',
+      cacheControl: 'public, s-maxage=1800, stale-while-revalidate=3600',
       meta: {
         title: `Kontak & Hak Jawab — ${siteSummary.siteName}`,
         description: 'Hubungi redaksi PRABU SAKTI untuk pengiriman informasi, hak jawab, atau kolaborasi aksi sosial.',
@@ -173,7 +173,7 @@ export async function resolvePublicPageSeo(
       return {
         kind: 'html',
         status: 404,
-        cacheControl: 'public, s-maxage=120, stale-while-revalidate=300',
+        cacheControl: 'public, s-maxage=600, stale-while-revalidate=1800',
         meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
       };
     }
@@ -209,7 +209,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=300, stale-while-revalidate=900',
+      cacheControl: 'public, s-maxage=1800, stale-while-revalidate=86400',
       meta: {
         title: pageTitle,
         description: pageDesc,
@@ -242,7 +242,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 404,
-      cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+      cacheControl: 'public, s-maxage=300, stale-while-revalidate=1200',
       meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
     };
   }
@@ -327,7 +327,7 @@ export async function resolvePublicPageSeo(
       return {
         kind: 'html',
         status: 404,
-        cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+        cacheControl: 'public, s-maxage=300, stale-while-revalidate=1200',
         meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
       };
     }
@@ -356,7 +356,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
+      cacheControl: 'public, s-maxage=600, stale-while-revalidate=3600',
       meta: {
         title,
         description,
@@ -490,7 +490,7 @@ export async function resolvePublicPageSeo(
       return {
         kind: 'html',
         status: 404,
-        cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+        cacheControl: 'public, s-maxage=300, stale-while-revalidate=1200',
         meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
       };
     }
@@ -506,7 +506,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
+      cacheControl: 'public, s-maxage=600, stale-while-revalidate=3600',
       meta: {
         title: `${rawTitle} — PRABU SAKTI PEDULI`,
         description,
@@ -590,7 +590,7 @@ export async function resolvePublicPageSeo(
       return {
         kind: 'html',
         status: 404,
-        cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+        cacheControl: 'public, s-maxage=300, stale-while-revalidate=1200',
         meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
       };
     }
@@ -632,7 +632,7 @@ export async function resolvePublicPageSeo(
     return {
       kind: 'html',
       status: 200,
-      cacheControl: 'public, s-maxage=120, stale-while-revalidate=600',
+      cacheControl: 'public, s-maxage=600, stale-while-revalidate=3600',
       meta: {
         title: `${label} — ${siteSummary.siteName}`,
         description,
@@ -650,7 +650,7 @@ export async function resolvePublicPageSeo(
   return {
     kind: 'html',
     status: 404,
-    cacheControl: 'public, s-maxage=30, stale-while-revalidate=120',
+    cacheControl: 'public, s-maxage=300, stale-while-revalidate=1200',
     meta: buildNotFoundSeoMeta(cleanOrigin, siteSummary.siteName),
   };
 }

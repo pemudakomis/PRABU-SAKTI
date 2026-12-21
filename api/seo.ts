@@ -39,7 +39,7 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
   const type = getQueryParam(req, 'type');
 
   if (type === 'bootstrap') {
-    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=1800');
     const payload = await generatePublicBootstrapData();
     sendJson(res, 200, payload);
     return;
@@ -90,7 +90,7 @@ export default async function handler(req: NodeHttpRequestLike, res: NodeHttpRes
   }
 
   if (type === 'meta') {
-    res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=1800');
+    res.setHeader('Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=86400');
     const rawKind = getQueryParam(req, 'kind');
     const kind = rawKind === 'social' ? 'social' : 'article';
     const slug = getQueryParam(req, 'slug');

@@ -8,11 +8,11 @@ service cloud.firestore {
 
     // --- Helper Primitives ---
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.matches('^[a-zA-Z0-9_\\-]{1,128}$');
     }
 
     function isValidSlug(slug) {
-      return slug is string && slug.size() >= 2 && slug.size() <= 180 && slug.matches('^[a-z0-9-]+$');
+      return slug is string && slug.matches('^[a-z0-9-]{2,180}$');
     }
 
     function incoming() {
@@ -32,10 +32,11 @@ service cloud.firestore {
     }
 
     function isBootstrappedSuperAdmin() {
+      let bootPath = /databases/$(database)/documents/system/bootstrap;
       return isSignedIn() &&
-        exists(/databases/$(database)/documents/system/bootstrap) &&
-        get(/databases/$(database)/documents/system/bootstrap).data.claimed == true &&
-        get(/databases/$(database)/documents/system/bootstrap).data.ownerUid == request.auth.uid;
+        exists(bootPath) &&
+        get(bootPath).data.claimed == true &&
+        get(bootPath).data.ownerUid == request.auth.uid;
     }
 
     function hasRoleDoc() {
@@ -85,11 +86,18 @@ service cloud.firestore {
     }
 
     function optionalString(data, key, maxLen) {
-      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+      let val = data.get(key, null);
+      return val == null || (val is string && val.size() <= maxLen);
     }
 
     function optionalTimestamp(data, key) {
-      return !(key in data) || data[key] == null || data[key] is timestamp;
+      let val = data.get(key, null);
+      return val == null || val is timestamp;
+    }
+
+    function optionalStringList(data, key, maxItems, maxItemLen) {
+      let list = data.get(key, null);
+      return list == null || (list is list && list.size() <= maxItems && (list.size() == 0 || (list[0] is string && list[0].size() <= maxItemLen)));
     }
 
     function isPublishedArticleDoc(articleId) {
@@ -176,14 +184,15 @@ service cloud.firestore {
     }
 
     function isValidArticle(data) {
-      return data.keys().hasAll([
+      let keys = data.keys();
+      return keys.hasAll([
           'id', 'title', 'slug', 'excerpt', 'contentHtml',
           'categoryId', 'categorySlug', 'categoryName',
           'authorId', 'authorUid', 'authorName', 'authorSlug',
           'contentOrigin', 'status', 'isBreaking', 'isFeatured', 'isHeadline',
           'readingTimeMinutes', 'createdAt', 'updatedAt'
         ]) &&
-        data.keys().hasOnly([
+        keys.hasOnly([
           'id', 'title', 'slug', 'subtitle', 'excerpt', 'contentHtml', 'contentJson',
           'categoryId', 'categorySlug', 'categoryName', 'tagSlugs', 'tagNames',
           'authorId', 'authorUid', 'authorName', 'authorSlug',
@@ -203,8 +212,8 @@ service cloud.firestore {
         isValidId(data.categoryId) &&
         isValidSlug(data.categorySlug) &&
         data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 80 &&
-        (!('tagSlugs' in data) || (data.tagSlugs is list && data.tagSlugs.size() <= 15 && (data.tagSlugs.size() == 0 || (data.tagSlugs[0] is string && data.tagSlugs[0].size() <= 80)))) &&
-        (!('tagNames' in data) || (data.tagNames is list && data.tagNames.size() <= 15 && (data.tagNames.size() == 0 || (data.tagNames[0] is string && data.tagNames[0].size() <= 80)))) &&
+        optionalStringList(data, 'tagSlugs', 15, 80) &&
+        optionalStringList(data, 'tagNames', 15, 80) &&
         isValidId(data.authorId) &&
         isValidId(data.authorUid) &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
@@ -224,7 +233,7 @@ service cloud.firestore {
         optionalTimestamp(data, 'breakingUntil') &&
         data.isFeatured is bool &&
         data.isHeadline is bool &&
-        (!('isSample' in data) || data.isSample is bool) &&
+        data.get('isSample', false) is bool &&
         data.readingTimeMinutes is number && data.readingTimeMinutes >= 1 && data.readingTimeMinutes <= 180 &&
         optionalTimestamp(data, 'publishedAt') &&
         optionalTimestamp(data, 'scheduledAt') &&
@@ -250,31 +259,28 @@ service cloud.firestore {
     function isValidCompactDataImageUrl(url) {
       return url is string &&
         url.size() >= 30 &&
-        url.size() <= 200000 && (
-          url[0:23] == 'data:image/jpeg;base64,' ||
-          url[0:22] == 'data:image/png;base64,' ||
-          url[0:23] == 'data:image/webp;base64,' ||
-          url[0:23] == 'data:image/avif;base64,'
-        );
+        url.size() <= 200000 &&
+        url[0:23].matches('^data:image/((jpeg|webp|avif);base64,|png;base64,[A-Za-z0-9+/=])$');
     }
 
     function isValidMediaUrl(url) {
       return url is string && (
-        (url.size() >= 10 && url.size() <= 1000 && url.matches('^https://[^\\s]+$')) ||
+        (url.size() <= 1000 && url.matches('^https://[^\\s]{2,}$')) ||
         isValidCompactDataImageUrl(url)
       );
     }
 
     function isValidImageReference(url) {
       return url is string && (
-        (url.size() >= 1 && url.size() <= 600 && url.matches('^/[a-zA-Z0-9._\\-/]+$')) ||
-        (url.size() >= 10 && url.size() <= 1000 && url.matches('^https://[^\\s]+$')) ||
+        (url.size() <= 600 && url.matches('^/[a-zA-Z0-9._\\-/]+$')) ||
+        (url.size() <= 1000 && url.matches('^https://[^\\s]{2,}$')) ||
         isValidCompactDataImageUrl(url)
       );
     }
 
     function optionalImageReference(data, key) {
-      return !(key in data) || data[key] == null || isValidImageReference(data[key]);
+      let val = data.get(key, null);
+      return val == null || isValidImageReference(val);
     }
 
     function isValidMediaItem(data) {
@@ -567,17 +573,16 @@ service cloud.firestore {
       );
       allow create: if isSignedIn() &&
         isValidId(articleId) &&
-        isValidArticle(incoming()) &&
-        incoming().id == articleId &&
-        incoming().createdAt == request.time && (
+        (
           isEditor() ||
           (isAuthor() && incoming().authorUid == request.auth.uid && incoming().status in ['DRAFT', 'PENDING_REVIEW'])
-        );
+        ) &&
+        incoming().id == articleId &&
+        incoming().createdAt == request.time &&
+        isValidArticle(incoming());
       allow update: if isSignedIn() &&
         isValidId(articleId) &&
-        isValidArticle(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().createdAt == existing().createdAt && (
+        (
           isEditor() ||
           (
             isAuthor() &&
@@ -586,7 +591,10 @@ service cloud.firestore {
             existing().status in ['DRAFT', 'PENDING_REVIEW'] &&
             incoming().status in ['DRAFT', 'PENDING_REVIEW']
           )
-        );
+        ) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        isValidArticle(incoming());
       allow delete: if isValidId(articleId) && isEditor();
 
       match /revisions/{revisionId} {

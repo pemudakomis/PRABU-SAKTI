@@ -98,12 +98,29 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+const CONNECTION_CHECK_KEY = 'prabu_fb_conn_ok';
 let connectionChecked = false;
 export async function testConnection(): Promise<void> {
   if (connectionChecked) return;
   connectionChecked = true;
+  if (typeof window !== 'undefined') {
+    try {
+      if (window.sessionStorage.getItem(CONNECTION_CHECK_KEY) === '1') {
+        return;
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem(CONNECTION_CHECK_KEY, '1');
+      } catch {
+        // Ignore storage access restrictions
+      }
+    }
   } catch (error) {
     if (
       error instanceof Error &&
