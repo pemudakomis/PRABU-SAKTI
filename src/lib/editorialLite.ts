@@ -193,6 +193,25 @@ export function isSafeEditorImageUrl(url: string): boolean {
   return isSafeHttpUrl(trimmed);
 }
 
+export function isExternalThirdPartyImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('/') || trimmed.toLowerCase().startsWith('data:')) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host !== 'res.cloudinary.com' &&
+      host !== 'prabu-sakti.com' &&
+      host !== 'www.prabu-sakti.com'
+    );
+  } catch {
+    return false;
+  }
+}
+
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DATETIME_LOCAL_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 

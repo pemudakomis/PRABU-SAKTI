@@ -10,8 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && tsc -p api/tsconfig.json --noEmit",
-    "test": "npx --yes tsx --test src/lib/editorial.test.ts",
-    "verify": "npm run lint && npm run test && npm run build",
+    "test": "npx --yes tsx --test src/lib/editorial.test.ts src/lib/quality.test.ts",
+    "verify:quality": "node scripts/verify-quality.mjs",
+    "verify": "npm run lint && npm run test && npm run build && npm run verify:quality",
     "backup:export": "node scripts/firestore-backup.mjs"
   },
   "dependencies": {

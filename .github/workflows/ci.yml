@@ -23,5 +23,5 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run lint, unit tests, and production build
+      - name: Run lint, unit tests, production build, and quality checks
         run: npm run verify

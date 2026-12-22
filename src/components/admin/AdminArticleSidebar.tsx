@@ -3,6 +3,7 @@ import {
   MAX_ARTICLE_TAGS,
   canToggleArticleTag,
   getSeoLengthTone,
+  isExternalThirdPartyImageUrl,
 } from '../../lib/editorialLite';
 import type {
   ArticleStatus,
@@ -325,26 +326,33 @@ export function AdminArticleSidebar({
           className="w-full px-3 py-2 border border-slate-300 rounded text-xs"
         />
         {featuredImageUrl && (
-          <div className="flex items-center gap-3 p-2 bg-[#F4F5F7] border border-slate-200 rounded">
-            <img
-              src={featuredImageUrl}
-              alt={featuredImageAlt || 'Pratinjau gambar utama'}
-              className="h-12 w-16 object-cover rounded border border-slate-200 shrink-0"
-            />
-            <div className="min-w-0 flex-1 text-[11px] text-[#475569]">
-              <p className="font-semibold text-[#081B3A] truncate">
-                {featuredImageUrl.startsWith('data:')
-                  ? 'Gambar dari Media Library terpasang'
-                  : 'Gambar utama terpasang'}
-              </p>
-              <button
-                type="button"
-                onClick={() => onChangeFeaturedImageUrl('')}
-                className="text-[#B52335] hover:underline"
-              >
-                Hapus gambar
-              </button>
+          <div className="space-y-2">
+            <div className="flex items-center gap-3 p-2 bg-[#F4F5F7] border border-slate-200 rounded">
+              <img
+                src={featuredImageUrl}
+                alt={featuredImageAlt || 'Pratinjau gambar utama'}
+                className="h-12 w-16 object-cover rounded border border-slate-200 shrink-0"
+              />
+              <div className="min-w-0 flex-1 text-[11px] text-[#475569]">
+                <p className="font-semibold text-[#081B3A] truncate">
+                  {featuredImageUrl.startsWith('data:')
+                    ? 'Gambar dari Media Library terpasang'
+                    : 'Gambar utama terpasang'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onChangeFeaturedImageUrl('')}
+                  className="text-[#B52335] hover:underline"
+                >
+                  Hapus gambar
+                </button>
+              </div>
             </div>
+            {isExternalThirdPartyImageUrl(featuredImageUrl) && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 leading-snug">
+                Disarankan unggah gambar ke Media Library (Cloudinary) agar kecepatan muat dan cache lebih stabil.
+              </p>
+            )}
           </div>
         )}
         <div>

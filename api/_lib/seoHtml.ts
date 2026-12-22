@@ -835,7 +835,11 @@ export async function checkServerHealth(options?: {
     try {
       const saToken = await getOptionalServiceAccountAccessToken();
       const res = await queryFirestorePublicStrict(
-        { from: [{ collectionId: 'siteSettings' }], limit: 1 },
+        {
+          from: [{ collectionId: 'siteSettings' }],
+          select: { fields: [{ fieldPath: 'siteName' }] },
+          limit: 1,
+        },
         3500,
         saToken
       );

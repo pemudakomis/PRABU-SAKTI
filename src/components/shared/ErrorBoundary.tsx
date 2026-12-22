@@ -1,5 +1,6 @@
 import React from 'react';
 import { isChunkLoadError } from '../../lib/lazyWithRetry';
+import { reportRuntimeError } from '../../lib/observability';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -32,6 +33,7 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('UI ErrorBoundary caught error:', error, errorInfo);
+    reportRuntimeError(error, 'ErrorBoundary', !this.props.compact);
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps) {
