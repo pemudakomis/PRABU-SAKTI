@@ -52,6 +52,7 @@ import {
   markChunkReloadAttempt,
 } from './lazyWithRetry';
 import {
+  buildArticleSsrShellHtml,
   buildHeroPreloadImageHint,
   buildHomeSsrShellHtml,
   buildInlineBootstrapPayload,
@@ -1536,6 +1537,38 @@ test('firestore.rules isValidArticle keys and featuredImageCaption limit stay sy
     }),
     null
   );
+});
+
+test('buildArticleSsrShellHtml renders semantic article markup and escapes untrusted HTML safely', () => {
+  const html = buildArticleSsrShellHtml({
+    tagline: 'Portal Berita Independen',
+    article: {
+      slug: 'uji-artikel-seo',
+      title: 'Judul Berita <script>alert(1)</script>',
+      excerpt: 'Ringkasan berita terverifikasi untuk pembaca.',
+      categoryName: 'Sosial',
+      categorySlug: 'sosial',
+      authorName: 'Tim Redaksi',
+      authorSlug: 'prabusakti',
+      contentOrigin: 'ORGANIZATION',
+      publishedAt: '2026-12-21T17:15:29.133Z',
+      readingTimeMinutes: 2,
+      featuredImageAlt: 'Foto ilustrasi kegiatan sosial',
+      featuredImageCaption: 'Caption <img src=x onerror=alert(1)>',
+    },
+    preloadImage: {
+      href: 'https://res.cloudinary.com/demo/image/upload/f_auto,q_auto,c_limit,w_768/sample.jpg',
+      referrerPolicy: 'no-referrer',
+    },
+  });
+
+  assert.equal(html.includes('<article '), true);
+  assert.equal(html.includes('<h1 '), true);
+  assert.equal(html.includes('datetime="2026-12-21T17:15:29.133Z"'), true);
+  assert.equal(html.includes('<script>alert(1)</script>'), false);
+  assert.equal(html.includes('<img src=x onerror=alert(1)>'), false);
+  assert.equal(html.includes('Tim Redaksi'), true);
+  assert.equal(html.includes('href="/kategori/sosial"'), true);
 });
 
 

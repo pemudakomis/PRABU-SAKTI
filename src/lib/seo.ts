@@ -10,6 +10,7 @@ export interface SeoHeadProps {
   noindex?: boolean;
   jsonLd?: Array<Record<string, unknown>>;
   skipAnalytics?: boolean;
+  skipHeadUpdate?: boolean;
 }
 
 declare global {
@@ -153,8 +154,10 @@ export function useDocumentSeo({
   noindex = false,
   jsonLd,
   skipAnalytics = false,
+  skipHeadUpdate = false,
 }: SeoHeadProps) {
   useEffect(() => {
+    if (skipHeadUpdate) return;
     const origin = getSiteOrigin();
     const canonicalUrl = toAbsoluteUrl(canonicalPath, origin);
     const resolvedOgImage =
@@ -190,5 +193,5 @@ export function useDocumentSeo({
     if (!noindex && !skipAnalytics && !canonicalPath.startsWith('/admin')) {
       trackGaPageView(canonicalPath, title, origin);
     }
-  }, [title, description, canonicalPath, ogImage, ogType, noindex, jsonLd, skipAnalytics]);
+  }, [title, description, canonicalPath, ogImage, ogType, noindex, jsonLd, skipAnalytics, skipHeadUpdate]);
 }

@@ -261,6 +261,7 @@ export async function resolvePublicPageSeo(
                 'seoTitle',
                 'seoDescription',
                 'ogImageUrl',
+                'canonicalUrl',
                 'featuredImageUrl',
                 'categoryName',
                 'categorySlug',
@@ -341,7 +342,10 @@ export async function resolvePublicPageSeo(
       a.seoDescription || a.excerpt || siteSummary.description
     ).slice(0, 320);
     const articleSlug = String(a.slug || cleanSlug);
-    const canonicalUrl = `${cleanOrigin}/berita/${articleSlug}`;
+    const rawCanonical = typeof a.canonicalUrl === 'string' ? a.canonicalUrl.trim() : '';
+    const canonicalUrl = /^https:\/\/[^\s]+$/i.test(rawCanonical)
+      ? rawCanonical
+      : `${cleanOrigin}/berita/${articleSlug}`;
     const resolvedImg = resolveAbsoluteServerImageUrl(
       a.ogImageUrl || a.featuredImageUrl,
       cleanOrigin
@@ -388,7 +392,7 @@ export async function resolvePublicPageSeo(
           {
             '@context': 'https://schema.org',
             '@type': 'NewsArticle',
-            headline: rawHeadline,
+            headline: String(a.title || rawHeadline),
             description,
             image: [resolvedImg.url],
             datePublished,
@@ -601,10 +605,10 @@ export async function resolvePublicPageSeo(
       doc?.description ||
         doc?.bio ||
         (kind === 'category'
-          ? `Kumpulan berita rubrik ${entityName}.`
+          ? `Kumpulan berita terbaru, laporan mendalam, dan informasi terkini rubrik ${entityName} di ${siteSummary.siteName}.`
           : kind === 'tag'
-            ? `Berita dan laporan dengan topik ${label}.`
-            : `Profil penulis dan daftar tulisan ${entityName}.`)
+            ? `Berita dan laporan dengan topik ${label} di portal ${siteSummary.siteName}.`
+            : `Profil penulis dan daftar tulisan lengkap ${entityName} di ${siteSummary.siteName}.`)
     ).slice(0, 320);
 
     const basePathUrl = `${cleanOrigin}/${baseSegment}/${cleanSlug}`;

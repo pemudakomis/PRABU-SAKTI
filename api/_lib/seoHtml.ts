@@ -442,6 +442,38 @@ export function buildHomeSsrShellHtml(options: {
   return `<div class="min-h-dvh flex flex-col bg-white text-[#172033]"><div class="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]"><div class="max-w-7xl mx-auto prabu-safe-x py-2 flex items-center justify-between gap-4"><p class="truncate">${escapeHtmlAttr(tagline)}</p></div></div><header class="sticky top-0 z-40 bg-[#081B3A] text-white border-b border-[#C8A45D]/40"><div class="max-w-7xl mx-auto prabu-safe-x h-16 flex items-center justify-between gap-4"><a href="/" aria-label="Beranda PRABU SAKTI" class="inline-flex items-center gap-2.5 shrink-0"><span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#081B3A] ring-1 ring-[#C8A45D]/60 overflow-hidden shrink-0"><picture><source type="image/webp" srcset="/assets/prabu-logo-72.webp 1x, /assets/prabu-logo-72.webp 2x" /><img src="/assets/prabu-logo-72.png" alt="Logo Lencana PRABU SAKTI" class="h-9 w-9 rounded-full object-contain bg-[#081B3A]" width="36" height="36" decoding="async" /></picture></span><span class="font-editorial text-lg sm:text-xl font-bold tracking-wide text-white whitespace-nowrap">PRABU SAKTI</span></a></div></header><main id="main-content" class="flex-1">${tickerBlock}<section class="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-10 border-b border-slate-200"><div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch"><div class="lg:col-span-7"><a href="${escapeHtmlAttr(articleHref)}" class="block group"><div class="aspect-[16/9] rounded-md border border-slate-200 overflow-hidden bg-slate-100">${imageBlock}</div></a></div><div class="lg:col-span-5 flex flex-col justify-center"><div class="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3"><span class="font-semibold uppercase tracking-wider text-[#B52335]">Berita Utama</span><span aria-hidden="true">·</span><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}" class="font-semibold text-[#081B3A]">${escapeHtmlAttr(categoryName)}</a><span aria-hidden="true">·</span><span>${escapeHtmlAttr(originLabel)}</span></div><h1 class="font-editorial text-2xl sm:text-3xl lg:text-[2.25rem] font-bold leading-tight text-[#081B3A] text-balance mb-4"><a href="${escapeHtmlAttr(articleHref)}">${escapeHtmlAttr(title)}</a></h1>${excerpt ? `<p class="text-base text-[#172033]/85 leading-relaxed mb-5">${escapeHtmlAttr(excerpt)}</p>` : ''}<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] pt-4 border-t border-slate-200"><a href="/penulis/${escapeHtmlAttr(encodeURIComponent(authorSlug))}" class="font-medium text-[#172033]">${escapeHtmlAttr(authorName)}</a>${pubDate ? `<span aria-hidden="true">·</span><time class="font-mono-tabular">${escapeHtmlAttr(pubDate)}</time>` : ''}<span aria-hidden="true">·</span><span>${readingMinutes} menit baca</span></div></div></div></section></main></div>`;
 }
 
+export function buildArticleSsrShellHtml(options: {
+  tagline: string;
+  article: BootstrapArticleLike;
+  preloadImage: HtmlPreloadImageHint | null;
+}): string {
+  const { tagline, article, preloadImage } = options;
+  const slug = String(article.slug ?? '').trim();
+  const title = String(article.title ?? '').trim();
+  if (!slug || !title) return '';
+
+  const subtitle = String(article.subtitle ?? '').trim();
+  const excerpt = String(article.excerpt ?? '').trim();
+  const categoryName = String(article.categoryName ?? 'Berita').trim();
+  const categorySlug = String(article.categorySlug ?? 'nasional').trim();
+  const authorName = String(article.authorName ?? 'Redaksi PRABU SAKTI').trim();
+  const authorSlug = String(article.authorSlug ?? 'redaksi').trim();
+  const originLabel = getServerOriginLabel(
+    typeof article.contentOrigin === 'string' ? article.contentOrigin : undefined
+  );
+  const pubRaw = String(article.publishedAt ?? article.createdAt ?? '');
+  const pubDate = formatServerWibDate(pubRaw);
+  const readingMinutes = Math.max(1, Number(article.readingTimeMinutes ?? 1) || 1);
+  const imageAlt = String(article.featuredImageAlt ?? title).trim();
+  const imageCaption = String(article.featuredImageCaption ?? '').trim();
+
+  const figureBlock = preloadImage?.href
+    ? `<figure class="mb-6"><div class="aspect-[16/9] rounded-md border border-slate-200 overflow-hidden bg-slate-100"><img src="${escapeHtmlAttr(preloadImage.href)}"${preloadImage.imageSrcSet ? ` srcset="${escapeHtmlAttr(preloadImage.imageSrcSet)}"` : ''}${preloadImage.imageSizes ? ` sizes="${escapeHtmlAttr(preloadImage.imageSizes)}"` : ''} alt="${escapeHtmlAttr(imageAlt)}" width="1200" height="675" referrerpolicy="no-referrer" loading="eager" fetchpriority="high" decoding="async" class="w-full h-full object-cover" /></div>${imageCaption ? `<figcaption class="text-xs text-[#475569] mt-2">${escapeHtmlAttr(imageCaption)}</figcaption>` : ''}</figure>`
+    : '';
+
+  return `<div class="min-h-dvh flex flex-col bg-white text-[#172033]"><div class="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]"><div class="max-w-7xl mx-auto prabu-safe-x py-2 flex items-center justify-between gap-4"><p class="truncate">${escapeHtmlAttr(tagline)}</p></div></div><header class="sticky top-0 z-40 bg-[#081B3A] text-white border-b border-[#C8A45D]/40"><div class="max-w-7xl mx-auto prabu-safe-x h-16 flex items-center justify-between gap-4"><a href="/" aria-label="Beranda PRABU SAKTI" class="inline-flex items-center gap-2.5 shrink-0"><span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#081B3A] ring-1 ring-[#C8A45D]/60 overflow-hidden shrink-0"><picture><source type="image/webp" srcset="/assets/prabu-logo-72.webp 1x, /assets/prabu-logo-72.webp 2x" /><img src="/assets/prabu-logo-72.png" alt="Logo Lencana PRABU SAKTI" class="h-9 w-9 rounded-full object-contain bg-[#081B3A]" width="36" height="36" decoding="async" /></picture></span><span class="font-editorial text-lg sm:text-xl font-bold tracking-wide text-white whitespace-nowrap">PRABU SAKTI</span></a></div></header><main id="main-content" class="flex-1"><article class="max-w-7xl mx-auto px-4 sm:px-6 py-8"><nav aria-label="Breadcrumb" class="text-xs text-[#475569] mb-4"><a href="/">Beranda</a> / <a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}">${escapeHtmlAttr(categoryName)}</a> / <span>${escapeHtmlAttr(title)}</span></nav><div class="grid grid-cols-1 lg:grid-cols-12 gap-10"><div class="lg:col-span-8"><div class="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3"><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}" class="font-semibold uppercase tracking-wider text-[#B52335]">${escapeHtmlAttr(categoryName)}</a><span aria-hidden="true">·</span><span>${escapeHtmlAttr(originLabel)}</span></div><h1 class="font-editorial text-3xl sm:text-4xl font-bold leading-tight text-[#081B3A] text-balance mb-3">${escapeHtmlAttr(title)}</h1>${subtitle ? `<p class="text-lg text-[#475569] leading-relaxed mb-4">${escapeHtmlAttr(subtitle)}</p>` : ''}<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] py-3 mb-6 border-y border-slate-200"><a href="/penulis/${escapeHtmlAttr(encodeURIComponent(authorSlug))}" class="font-medium text-[#172033]">${escapeHtmlAttr(authorName)}</a>${pubDate ? `<span aria-hidden="true">·</span><time${pubRaw ? ` datetime="${escapeHtmlAttr(pubRaw)}"` : ''} class="font-mono-tabular">${escapeHtmlAttr(pubDate)}</time>` : ''}<span aria-hidden="true">·</span><span>${readingMinutes} menit baca</span></div>${figureBlock}${excerpt ? `<p class="text-base text-[#172033] leading-relaxed">${escapeHtmlAttr(excerpt)}</p>` : ''}</div></div></article></main></div>`;
+}
+
 export async function buildPagePerformanceHints(
   kind: string,
   slug: string | undefined,
@@ -494,7 +526,17 @@ export async function buildPagePerformanceHints(
         )
       : null;
 
-    return { preloadImage, inlineBootstrap };
+    const siteSettings = (fullBootstrap.siteSettings ??
+      BOOTSTRAP_DEFAULT_SITE_SETTING) as Record<string, unknown>;
+    const ssrShellHtml = matched
+      ? buildArticleSsrShellHtml({
+          tagline: String(siteSettings.tagline ?? BOOTSTRAP_DEFAULT_SITE_SETTING.tagline),
+          article: matched,
+          preloadImage,
+        })
+      : null;
+
+    return { preloadImage, inlineBootstrap, ssrShellHtml };
   } catch {
     return undefined;
   }

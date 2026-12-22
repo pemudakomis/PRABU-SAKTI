@@ -78,6 +78,13 @@ export function ArticleDetailPage({
   const origin = getSiteOrigin();
   const pageUrl = `${origin}/berita/${activeArticle?.slug || slug}`;
 
+  const customCanonical =
+    activeArticle?.canonicalUrl && /^https:\/\/[^\s]+$/i.test(activeArticle.canonicalUrl.trim())
+      ? activeArticle.canonicalUrl.trim()
+      : '';
+  const canonicalForSeo = customCanonical || `/berita/${activeArticle?.slug || slug}`;
+  const canonicalAbsUrl = customCanonical || pageUrl;
+
   const jsonLd = useMemo(() => {
     if (!activeArticle) return undefined;
     return [
@@ -92,13 +99,13 @@ export function ArticleDetailPage({
             name: activeArticle.categoryName,
             item: `${origin}/kategori/${activeArticle.categorySlug}`,
           },
-          { '@type': 'ListItem', position: 3, name: activeArticle.title, item: pageUrl },
+          { '@type': 'ListItem', position: 3, name: activeArticle.title, item: canonicalAbsUrl },
         ],
       },
       {
         '@context': 'https://schema.org',
         '@type': 'NewsArticle',
-        headline: activeArticle.seoTitle || activeArticle.title,
+        headline: activeArticle.title,
         description: activeArticle.seoDescription || activeArticle.excerpt,
         image: [
           toAbsoluteUrl(activeArticle.ogImageUrl || activeArticle.featuredImageUrl, origin) ||
@@ -106,13 +113,17 @@ export function ArticleDetailPage({
         ],
         datePublished: activeArticle.publishedAt || activeArticle.createdAt,
         dateModified: activeArticle.updatedAt,
+        mainEntityOfPage: {
+          '@type': 'WebPage',
+          '@id': canonicalAbsUrl,
+        },
         author: {
           '@type': 'Person',
           name: activeArticle.authorName,
           url: `${origin}/penulis/${activeArticle.authorSlug}`,
         },
         publisher: {
-          '@type': 'Organization',
+          '@type': 'NewsMediaOrganization',
           name: siteSettings.siteName,
           logo: {
             '@type': 'ImageObject',
@@ -121,7 +132,7 @@ export function ArticleDetailPage({
         },
       },
     ];
-  }, [activeArticle, origin, pageUrl, siteSettings.siteName]);
+  }, [activeArticle, canonicalAbsUrl, origin, siteSettings.siteName]);
 
   useDocumentSeo({
     title: activeArticle
@@ -131,12 +142,13 @@ export function ArticleDetailPage({
         : `Artikel Tidak Ditemukan — ${siteSettings.siteName}`,
     description:
       activeArticle?.seoDescription || activeArticle?.excerpt || siteSettings.description,
-    canonicalPath: `/berita/${activeArticle?.slug || slug}`,
+    canonicalPath: canonicalForSeo,
     ogImage: activeArticle?.ogImageUrl || activeArticle?.featuredImageUrl,
     ogType: 'article',
     noindex: !loading && !activeArticle,
     jsonLd,
     skipAnalytics: loading && !activeArticle,
+    skipHeadUpdate: loading && !activeArticle,
   });
 
   if (loading && !activeArticle) {
