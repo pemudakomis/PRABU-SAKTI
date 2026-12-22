@@ -1,22 +1,63 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
-import { buildTickerTrackItems, isBreakingActive } from '../../lib/editorialLite';
+import {
+  buildTickerTrackItems,
+  computeTickerDurationSeconds,
+  isBreakingActive,
+} from '../../lib/editorialLite';
 import { AppLink } from '../../lib/router';
 import type { Article } from '../../types/editorial';
 
 export function NewsTicker({ articles }: { articles: Article[] }) {
   const [paused, setPaused] = useState(false);
+  const firstTrackRef = useRef<HTMLDivElement | null>(null);
+  const trackOuterRef = useRef<HTMLDivElement | null>(null);
+
+  const trackItems = useMemo(() => buildTickerTrackItems(articles, 4), [articles]);
+  const trackSignature = useMemo(
+    () => trackItems.map((a) => `${a.id}:${a.title}:${a.categoryName}`).join('|'),
+    [trackItems]
+  );
+
+  useEffect(() => {
+    const firstEl = firstTrackRef.current;
+    const outerEl = trackOuterRef.current;
+    if (!firstEl || !outerEl || typeof window === 'undefined') return;
+
+    const applyDuration = () => {
+      const widthPx = firstEl.getBoundingClientRect().width || firstEl.scrollWidth;
+      const durationSec = computeTickerDurationSeconds(widthPx, window.innerWidth);
+      outerEl.style.setProperty('--prabu-ticker-duration', `${durationSec}s`);
+    };
+
+    applyDuration();
+
+    const resizeObserver =
+      typeof ResizeObserver === 'function' ? new ResizeObserver(applyDuration) : null;
+    if (resizeObserver) {
+      resizeObserver.observe(firstEl);
+    }
+    window.addEventListener('resize', applyDuration, { passive: true });
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(applyDuration);
+    }
+
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', applyDuration);
+    };
+  }, [trackSignature]);
 
   if (articles.length === 0) {
     return null;
   }
 
   const hasBreaking = articles.some((a) => isBreakingActive(a));
-  const trackItems = buildTickerTrackItems(articles, 4);
 
   const renderTrackItems = (duplicate: boolean) => (
     <div
-      className="flex items-center shrink-0"
+      ref={duplicate ? undefined : firstTrackRef}
+      className={`flex items-center shrink-0${duplicate ? ' prabu-ticker-dup' : ''}`}
       aria-hidden={duplicate || undefined}
     >
       {trackItems.map((art, idx) => {
@@ -31,14 +72,14 @@ export function NewsTicker({ articles }: { articles: Article[] }) {
               href={`/berita/${art.slug}`}
               tabIndex={isFirstAppearance ? undefined : -1}
               aria-hidden={isFirstAppearance ? undefined : true}
-              className="inline-flex items-center gap-2 text-sm font-medium text-white hover:underline whitespace-nowrap px-3 py-2 min-h-[44px] rounded focus-visible:outline-2 focus-visible:outline-[#C8A45D]"
+              className="inline-flex items-center gap-2 text-[13px] sm:text-sm font-medium text-white hover:underline whitespace-nowrap px-3 sm:px-4 py-2 min-h-[44px] rounded focus-visible:outline-2 focus-visible:outline-[#C8A45D]"
             >
-              <span className="text-[11px] font-mono-tabular uppercase tracking-wider text-[#FEF3C7] font-semibold">
+              <span className="text-[10px] sm:text-[11px] font-mono-tabular uppercase tracking-wider text-[#FEF3C7] font-semibold">
                 {activeBreaking ? 'Breaking' : art.categoryName}
               </span>
               <span>{art.title}</span>
             </AppLink>
-            <span className="text-white/50 px-1 select-none" aria-hidden="true">
+            <span className="text-white/50 px-1.5 sm:px-2 select-none" aria-hidden="true">
               •
             </span>
           </div>
@@ -52,13 +93,14 @@ export function NewsTicker({ articles }: { articles: Article[] }) {
       aria-label="Ticker berita terbaru"
       className="bg-[#B52335] text-white border-b border-[#081B3A]/20"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-12 flex items-center gap-3">
-        <span className="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider bg-[#081B3A] text-white px-2.5 py-1 rounded shrink-0">
+      <div className="max-w-7xl mx-auto prabu-safe-x min-h-[48px] h-12 flex items-center gap-2 sm:gap-3">
+        <span className="font-mono-tabular text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider bg-[#081B3A] text-white px-2 sm:px-2.5 py-1 rounded shrink-0">
           {hasBreaking ? 'Breaking' : 'Terkini'}
         </span>
 
         <div className="prabu-ticker-wrapper flex-1 min-w-0 overflow-hidden">
           <div
+            ref={trackOuterRef}
             className="prabu-ticker-track"
             data-paused={paused ? 'true' : 'false'}
           >

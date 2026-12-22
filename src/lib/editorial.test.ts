@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildResponsiveImageProps,
   buildTickerTrackItems,
+  computeTickerDurationSeconds,
+  getTickerSpeedPxPerSecond,
   canPerformAction,
   canToggleArticleTag,
   computeScaledImageDimensions,
@@ -1569,6 +1571,25 @@ test('buildArticleSsrShellHtml renders semantic article markup and escapes untru
   assert.equal(html.includes('<img src=x onerror=alert(1)>'), false);
   assert.equal(html.includes('Tim Redaksi'), true);
   assert.equal(html.includes('href="/kategori/sosial"'), true);
+});
+
+test('news ticker speed scales comfortably across mobile, tablet, and desktop and clamps extremes', () => {
+  assert.equal(getTickerSpeedPxPerSecond(375), 42);
+  assert.equal(getTickerSpeedPxPerSecond(768), 50);
+  assert.equal(getTickerSpeedPxPerSecond(1440), 58);
+
+  const mobileDuration = computeTickerDurationSeconds(3200, 390);
+  const tabletDuration = computeTickerDurationSeconds(3200, 768);
+  const desktopDuration = computeTickerDurationSeconds(3200, 1440);
+  assert.equal(mobileDuration > tabletDuration, true);
+  assert.equal(tabletDuration > desktopDuration, true);
+  assert.equal(mobileDuration, 76.2);
+  assert.equal(tabletDuration, 64);
+  assert.equal(desktopDuration, 55.2);
+
+  assert.equal(computeTickerDurationSeconds(200, 1280), 18);
+  assert.equal(computeTickerDurationSeconds(25000, 390), 180);
+  assert.equal(computeTickerDurationSeconds(0, 1280), 60);
 });
 
 

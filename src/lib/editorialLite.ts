@@ -89,6 +89,24 @@ export function buildTickerTrackItems<T>(items: T[], minItemsPerHalf: number = 4
   return repeated;
 }
 
+export function getTickerSpeedPxPerSecond(viewportWidth: number): number {
+  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) return 52;
+  if (viewportWidth < 640) return 42;
+  if (viewportWidth < 1024) return 50;
+  return 58;
+}
+
+export function computeTickerDurationSeconds(
+  trackWidthPx: number,
+  viewportWidth: number
+): number {
+  if (!Number.isFinite(trackWidthPx) || trackWidthPx <= 0) return 60;
+  const speed = getTickerSpeedPxPerSecond(viewportWidth);
+  const rawSeconds = trackWidthPx / speed;
+  const clamped = Math.min(180, Math.max(18, rawSeconds));
+  return Math.round(clamped * 10) / 10;
+}
+
 export function formatWibDate(
   dateInput: Date | string | null | undefined,
   options?: { includeTime?: boolean; short?: boolean }

@@ -188,17 +188,39 @@
   }
 }
 
+.prabu-ticker-wrapper {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+}
+
 .prabu-ticker-track {
   display: flex;
   width: max-content;
   will-change: transform;
-  animation: prabu-ticker-scroll 32s linear infinite;
+  animation-name: prabu-ticker-scroll;
+  animation-duration: var(--prabu-ticker-duration, 60s);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }
 
 .prabu-ticker-wrapper:hover .prabu-ticker-track,
 .prabu-ticker-wrapper:focus-within .prabu-ticker-track,
 .prabu-ticker-track[data-paused='true'] {
   animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prabu-ticker-wrapper {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .prabu-ticker-track {
+    animation: none;
+  }
+  .prabu-ticker-dup {
+    display: none;
+  }
 }
 
 .prabu-safe-x {
