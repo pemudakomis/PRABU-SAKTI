@@ -405,13 +405,114 @@ function getServerOriginLabel(origin: string | undefined): string {
   }
 }
 
+const SERVER_TITLE_STOPWORDS = new Set([
+  'dan',
+  'atau',
+  'di',
+  'ke',
+  'dari',
+  'yang',
+  'untuk',
+  'pada',
+  'dengan',
+  'kepada',
+  'oleh',
+  'dalam',
+  'saat',
+  'tentang',
+  'sebagai',
+  'bagi',
+  'serta',
+]);
+
+export function formatSeoTitleServer(
+  rawTitle: string,
+  siteName: string,
+  maxLength: number = 60
+): string {
+  const cleanSite = (siteName || 'PRABU SAKTI').trim();
+  const cleanTitle = (rawTitle || cleanSite).replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) return cleanSite;
+
+  const hasBrand = cleanTitle.toLowerCase().includes(cleanSite.toLowerCase());
+  const withSuffix = hasBrand ? cleanTitle : `${cleanTitle} — ${cleanSite}`;
+  if (withSuffix.length <= maxLength) {
+    return withSuffix;
+  }
+  if (cleanTitle.length <= maxLength) {
+    return cleanTitle;
+  }
+
+  const slice = cleanTitle.slice(0, maxLength + 1);
+  const lastSpace = slice.lastIndexOf(' ');
+  const candidate =
+    lastSpace >= Math.floor(maxLength * 0.5)
+      ? slice.slice(0, lastSpace)
+      : cleanTitle.slice(0, maxLength);
+  const words = candidate.replace(/[,:;.\-–—]+$/g, '').trim().split(/\s+/);
+  while (words.length > 3 && SERVER_TITLE_STOPWORDS.has(words[words.length - 1].toLowerCase())) {
+    words.pop();
+  }
+  return words.join(' ').replace(/[,:;.\-–—]+$/g, '').trim() || cleanTitle.slice(0, maxLength).trim();
+}
+
+interface SsrCategoryLink {
+  slug: string;
+  name: string;
+}
+
+function normalizeSsrCategories(raw: unknown): SsrCategoryLink[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: SsrCategoryLink[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const slug = String((item as Record<string, unknown>).slug ?? '').trim();
+    const name = String((item as Record<string, unknown>).name ?? '').trim();
+    if (!slug || !name || seen.has(slug)) continue;
+    seen.add(slug);
+    out.push({ slug, name });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+function buildSsrHeaderHtml(tagline: string, categories: SsrCategoryLink[]): string {
+  const navItems = categories
+    .slice(0, 6)
+    .map(
+      (cat) =>
+        `<a href="/kategori/${escapeHtmlAttr(encodeURIComponent(cat.slug))}" class="px-2.5 py-1.5 text-sm text-white/90 hover:text-white whitespace-nowrap">${escapeHtmlAttr(cat.name)}</a>`
+    )
+    .join('');
+
+  return `<div class="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]"><div class="max-w-7xl mx-auto prabu-safe-x py-2 flex items-center justify-between gap-4"><p class="truncate">${escapeHtmlAttr(tagline)}</p></div></div><header class="sticky top-0 z-40 bg-[#081B3A] text-white border-b border-[#C8A45D]/40"><div class="max-w-7xl mx-auto prabu-safe-x h-16 flex items-center justify-between gap-4"><a href="/" aria-label="Beranda PRABU SAKTI" class="inline-flex items-center gap-2.5 shrink-0"><span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#081B3A] ring-1 ring-[#C8A45D]/60 overflow-hidden shrink-0"><picture><source type="image/webp" srcset="/assets/prabu-logo-72.webp 1x, /assets/prabu-logo-72.webp 2x" /><img src="/assets/prabu-logo-72.png" alt="Logo Lencana PRABU SAKTI" class="h-9 w-9 rounded-full object-contain bg-[#081B3A]" width="36" height="36" decoding="async" /></picture></span><span class="font-editorial text-lg sm:text-xl font-bold tracking-wide text-white whitespace-nowrap">PRABU SAKTI</span></a><nav aria-label="Navigasi rubrik utama" class="hidden md:flex items-center gap-1"><a href="/" class="px-2.5 py-1.5 text-sm font-medium text-white whitespace-nowrap">Beranda</a>${navItems}<a href="/sosial" class="px-2.5 py-1.5 text-sm font-medium text-[#FEF3C7] whitespace-nowrap">Peduli</a></nav></div></header>`;
+}
+
+function buildSsrFooterHtml(siteName: string, categories: SsrCategoryLink[]): string {
+  const catLinks = categories
+    .slice(0, 6)
+    .map(
+      (cat) =>
+        `<li><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(cat.slug))}" class="hover:text-white">${escapeHtmlAttr(cat.name)}</a></li>`
+    )
+    .join('');
+
+  return `<footer class="bg-[#081B3A] text-white/85 border-t-4 border-[#C8A45D] mt-auto"><div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-2 sm:grid-cols-4 gap-6 text-xs"><div><p class="font-editorial text-base font-bold text-white mb-2">${escapeHtmlAttr(siteName)}</p><p class="text-white/75">Media berita digital independen dan publikasi aksi sosial PRABU SAKTI PEDULI.</p></div><div><h2 class="font-semibold text-white uppercase tracking-wider mb-2">Rubrik Berita</h2><ul class="space-y-1.5">${catLinks}</ul></div><div><h2 class="font-semibold text-white uppercase tracking-wider mb-2">Redaksi</h2><ul class="space-y-1.5"><li><a href="/sosial">PRABU SAKTI PEDULI</a></li><li><a href="/tentang-kami">Tentang Kami</a></li><li><a href="/redaksi">Susunan Redaksi</a></li><li><a href="/kontak">Kontak Redaksi</a></li></ul></div><div><h2 class="font-semibold text-white uppercase tracking-wider mb-2">Kebijakan</h2><ul class="space-y-1.5"><li><a href="/pedoman-pemberitaan">Pedoman Media Siber</a></li><li><a href="/kebijakan-koreksi">Kebijakan Koreksi</a></li><li><a href="/kebijakan-privasi">Kebijakan Privasi</a></li><li><a href="/disclaimer">Disclaimer</a></li><li><a href="/sitemap.xml">Sitemap</a></li></ul></div></div></footer>`;
+}
+
 export function buildHomeSsrShellHtml(options: {
+  siteName?: string;
   tagline: string;
   breakingEnabled: boolean;
   hero: BootstrapArticleLike;
+  articles?: BootstrapArticleLike[];
+  categories?: SsrCategoryLink[];
   preloadImage: HtmlPreloadImageHint | null;
 }): string {
   const { tagline, breakingEnabled, hero, preloadImage } = options;
+  const siteName = String(options.siteName ?? BOOTSTRAP_DEFAULT_SITE_SETTING.siteName).trim();
+  const categories = options.categories ?? [];
   const slug = String(hero.slug ?? '').trim();
   const title = String(hero.title ?? '').trim();
   if (!slug || !title) return '';
@@ -424,9 +525,7 @@ export function buildHomeSsrShellHtml(options: {
   const originLabel = getServerOriginLabel(
     typeof hero.contentOrigin === 'string' ? hero.contentOrigin : undefined
   );
-  const pubDate = formatServerWibDate(
-    String(hero.publishedAt ?? hero.createdAt ?? '')
-  );
+  const pubDate = formatServerWibDate(String(hero.publishedAt ?? hero.createdAt ?? ''));
   const readingMinutes = Math.max(1, Number(hero.readingTimeMinutes ?? 1) || 1);
   const imageAlt = String(hero.featuredImageAlt ?? title).trim();
   const articleHref = `/berita/${encodeURIComponent(slug)}`;
@@ -439,15 +538,47 @@ export function buildHomeSsrShellHtml(options: {
     ? `<section aria-label="Ticker berita terbaru" class="bg-[#B52335] text-white border-b border-[#081B3A]/20"><div class="max-w-7xl mx-auto px-4 sm:px-6 h-12 flex items-center gap-3"><span class="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider bg-[#081B3A] text-white px-2.5 py-1 rounded shrink-0">${hero.isBreaking ? 'Breaking' : 'Terkini'}</span><div class="flex-1 min-w-0 overflow-hidden"><a href="${escapeHtmlAttr(articleHref)}" class="inline-flex items-center gap-2 text-sm font-medium text-white whitespace-nowrap px-3 py-2 min-h-[44px]"><span class="text-[11px] font-mono-tabular uppercase tracking-wider text-[#FEF3C7] font-semibold">${escapeHtmlAttr(hero.isBreaking ? 'Breaking' : categoryName)}</span><span>${escapeHtmlAttr(title)}</span></a></div></div></section>`
     : '';
 
-  return `<div class="min-h-dvh flex flex-col bg-white text-[#172033]"><div class="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]"><div class="max-w-7xl mx-auto prabu-safe-x py-2 flex items-center justify-between gap-4"><p class="truncate">${escapeHtmlAttr(tagline)}</p></div></div><header class="sticky top-0 z-40 bg-[#081B3A] text-white border-b border-[#C8A45D]/40"><div class="max-w-7xl mx-auto prabu-safe-x h-16 flex items-center justify-between gap-4"><a href="/" aria-label="Beranda PRABU SAKTI" class="inline-flex items-center gap-2.5 shrink-0"><span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#081B3A] ring-1 ring-[#C8A45D]/60 overflow-hidden shrink-0"><picture><source type="image/webp" srcset="/assets/prabu-logo-72.webp 1x, /assets/prabu-logo-72.webp 2x" /><img src="/assets/prabu-logo-72.png" alt="Logo Lencana PRABU SAKTI" class="h-9 w-9 rounded-full object-contain bg-[#081B3A]" width="36" height="36" decoding="async" /></picture></span><span class="font-editorial text-lg sm:text-xl font-bold tracking-wide text-white whitespace-nowrap">PRABU SAKTI</span></a></div></header><main id="main-content" class="flex-1">${tickerBlock}<section class="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-10 border-b border-slate-200"><div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch"><div class="lg:col-span-7"><a href="${escapeHtmlAttr(articleHref)}" class="block group"><div class="aspect-[16/9] rounded-md border border-slate-200 overflow-hidden bg-slate-100">${imageBlock}</div></a></div><div class="lg:col-span-5 flex flex-col justify-center"><div class="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3"><span class="font-semibold uppercase tracking-wider text-[#B52335]">Berita Utama</span><span aria-hidden="true">·</span><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}" class="font-semibold text-[#081B3A]">${escapeHtmlAttr(categoryName)}</a><span aria-hidden="true">·</span><span>${escapeHtmlAttr(originLabel)}</span></div><h1 class="font-editorial text-2xl sm:text-3xl lg:text-[2.25rem] font-bold leading-tight text-[#081B3A] text-balance mb-4"><a href="${escapeHtmlAttr(articleHref)}">${escapeHtmlAttr(title)}</a></h1>${excerpt ? `<p class="text-base text-[#172033]/85 leading-relaxed mb-5">${escapeHtmlAttr(excerpt)}</p>` : ''}<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] pt-4 border-t border-slate-200"><a href="/penulis/${escapeHtmlAttr(encodeURIComponent(authorSlug))}" class="font-medium text-[#172033]">${escapeHtmlAttr(authorName)}</a>${pubDate ? `<span aria-hidden="true">·</span><time class="font-mono-tabular">${escapeHtmlAttr(pubDate)}</time>` : ''}<span aria-hidden="true">·</span><span>${readingMinutes} menit baca</span></div></div></div></section></main></div>`;
+  const listArticles = (options.articles ?? [])
+    .filter((a) => String(a.slug ?? '').trim() && String(a.title ?? '').trim())
+    .slice(0, 12);
+
+  const latestListHtml = listArticles
+    .map((art) => {
+      const aSlug = String(art.slug ?? '').trim();
+      const aTitle = String(art.title ?? '').trim();
+      const aExcerpt = String(art.excerpt ?? '').trim();
+      const aCat = String(art.categoryName ?? 'Berita').trim();
+      const aCatSlug = String(art.categorySlug ?? 'nasional').trim();
+      const aAuthor = String(art.authorName ?? 'Redaksi PRABU SAKTI').trim();
+      const aAuthorSlug = String(art.authorSlug ?? 'redaksi').trim();
+      return `<article class="py-4 border-b border-slate-200"><div class="text-xs text-[#475569] mb-1"><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(aCatSlug))}" class="font-semibold uppercase tracking-wider text-[#081B3A]">${escapeHtmlAttr(aCat)}</a></div><h3 class="font-editorial text-lg font-bold text-[#172033] mb-1"><a href="/berita/${escapeHtmlAttr(encodeURIComponent(aSlug))}">${escapeHtmlAttr(aTitle)}</a></h3>${aExcerpt ? `<p class="text-sm text-[#475569] mb-1">${escapeHtmlAttr(aExcerpt)}</p>` : ''}<div class="text-xs text-[#475569]"><a href="/penulis/${escapeHtmlAttr(encodeURIComponent(aAuthorSlug))}">${escapeHtmlAttr(aAuthor)}</a></div></article>`;
+    })
+    .join('');
+
+  const categoryAsideHtml =
+    categories.length > 0
+      ? `<aside class="lg:col-span-4 space-y-6"><div class="border border-slate-200 rounded-md p-5 bg-white"><h2 class="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-3 border-b border-slate-200">Rubrik Kategori</h2><ul class="divide-y divide-slate-100">${categories.map((cat) => `<li><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(cat.slug))}" class="py-2 block text-sm font-medium text-[#172033]">${escapeHtmlAttr(cat.name)}</a></li>`).join('')}</ul></div></aside>`
+      : '';
+
+  const latestSectionHtml =
+    latestListHtml || categoryAsideHtml
+      ? `<section class="max-w-7xl mx-auto px-4 sm:px-6 py-8"><div class="grid grid-cols-1 lg:grid-cols-12 gap-10"><div class="lg:col-span-8"><div class="flex items-center justify-between pb-3 mb-4 border-b border-[#081B3A]"><h2 class="font-editorial text-2xl font-bold text-[#081B3A]">Berita Terbaru</h2><a href="/pencarian" class="text-xs font-semibold text-[#081B3A]">Arsip &amp; Pencarian</a></div>${latestListHtml}</div>${categoryAsideHtml}</div></section>`
+      : '';
+
+  return `<div class="min-h-dvh flex flex-col bg-white text-[#172033]">${buildSsrHeaderHtml(tagline, categories)}<main id="main-content" class="flex-1">${tickerBlock}<section class="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-10 border-b border-slate-200"><div class="flex flex-wrap items-baseline justify-between gap-2 pb-3 mb-6 border-b border-slate-200"><h1 class="font-editorial text-lg sm:text-xl font-bold tracking-tight text-[#081B3A]">${escapeHtmlAttr(siteName)} — Portal Berita &amp; Aksi Sosial</h1><span class="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider text-[#B52335]">Edisi Utama</span></div><div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch"><div class="lg:col-span-7"><a href="${escapeHtmlAttr(articleHref)}" class="block group"><div class="aspect-[16/9] rounded-md border border-slate-200 overflow-hidden bg-slate-100">${imageBlock}</div></a></div><div class="lg:col-span-5 flex flex-col justify-center"><div class="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3"><span class="font-semibold uppercase tracking-wider text-[#B52335]">Berita Utama</span><span aria-hidden="true">·</span><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}" class="font-semibold text-[#081B3A]">${escapeHtmlAttr(categoryName)}</a><span aria-hidden="true">·</span><span>${escapeHtmlAttr(originLabel)}</span></div><h2 class="font-editorial text-2xl sm:text-3xl lg:text-[2.25rem] font-bold leading-tight text-[#081B3A] text-balance mb-4"><a href="${escapeHtmlAttr(articleHref)}">${escapeHtmlAttr(title)}</a></h2>${excerpt ? `<p class="text-base text-[#172033]/85 leading-relaxed mb-5">${escapeHtmlAttr(excerpt)}</p>` : ''}<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] pt-4 border-t border-slate-200"><a href="/penulis/${escapeHtmlAttr(encodeURIComponent(authorSlug))}" class="font-medium text-[#172033]">${escapeHtmlAttr(authorName)}</a>${pubDate ? `<span aria-hidden="true">·</span><time class="font-mono-tabular">${escapeHtmlAttr(pubDate)}</time>` : ''}<span aria-hidden="true">·</span><span>${readingMinutes} menit baca</span></div></div></div></section>${latestSectionHtml}</main>${buildSsrFooterHtml(siteName, categories)}</div>`;
 }
 
 export function buildArticleSsrShellHtml(options: {
+  siteName?: string;
   tagline: string;
   article: BootstrapArticleLike;
+  relatedArticles?: BootstrapArticleLike[];
+  categories?: SsrCategoryLink[];
   preloadImage: HtmlPreloadImageHint | null;
 }): string {
   const { tagline, article, preloadImage } = options;
+  const siteName = String(options.siteName ?? BOOTSTRAP_DEFAULT_SITE_SETTING.siteName).trim();
+  const categories = options.categories ?? [];
   const slug = String(article.slug ?? '').trim();
   const title = String(article.title ?? '').trim();
   if (!slug || !title) return '';
@@ -471,7 +602,16 @@ export function buildArticleSsrShellHtml(options: {
     ? `<figure class="mb-6"><div class="aspect-[16/9] rounded-md border border-slate-200 overflow-hidden bg-slate-100"><img src="${escapeHtmlAttr(preloadImage.href)}"${preloadImage.imageSrcSet ? ` srcset="${escapeHtmlAttr(preloadImage.imageSrcSet)}"` : ''}${preloadImage.imageSizes ? ` sizes="${escapeHtmlAttr(preloadImage.imageSizes)}"` : ''} alt="${escapeHtmlAttr(imageAlt)}" width="1200" height="675" referrerpolicy="no-referrer" loading="eager" fetchpriority="high" decoding="async" class="w-full h-full object-cover" /></div>${imageCaption ? `<figcaption class="text-xs text-[#475569] mt-2">${escapeHtmlAttr(imageCaption)}</figcaption>` : ''}</figure>`
     : '';
 
-  return `<div class="min-h-dvh flex flex-col bg-white text-[#172033]"><div class="bg-[#F4F5F7] border-b border-slate-200 text-xs text-[#475569]"><div class="max-w-7xl mx-auto prabu-safe-x py-2 flex items-center justify-between gap-4"><p class="truncate">${escapeHtmlAttr(tagline)}</p></div></div><header class="sticky top-0 z-40 bg-[#081B3A] text-white border-b border-[#C8A45D]/40"><div class="max-w-7xl mx-auto prabu-safe-x h-16 flex items-center justify-between gap-4"><a href="/" aria-label="Beranda PRABU SAKTI" class="inline-flex items-center gap-2.5 shrink-0"><span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#081B3A] ring-1 ring-[#C8A45D]/60 overflow-hidden shrink-0"><picture><source type="image/webp" srcset="/assets/prabu-logo-72.webp 1x, /assets/prabu-logo-72.webp 2x" /><img src="/assets/prabu-logo-72.png" alt="Logo Lencana PRABU SAKTI" class="h-9 w-9 rounded-full object-contain bg-[#081B3A]" width="36" height="36" decoding="async" /></picture></span><span class="font-editorial text-lg sm:text-xl font-bold tracking-wide text-white whitespace-nowrap">PRABU SAKTI</span></a></div></header><main id="main-content" class="flex-1"><article class="max-w-7xl mx-auto px-4 sm:px-6 py-8"><nav aria-label="Breadcrumb" class="text-xs text-[#475569] mb-4"><a href="/">Beranda</a> / <a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}">${escapeHtmlAttr(categoryName)}</a> / <span>${escapeHtmlAttr(title)}</span></nav><div class="grid grid-cols-1 lg:grid-cols-12 gap-10"><div class="lg:col-span-8"><div class="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3"><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}" class="font-semibold uppercase tracking-wider text-[#B52335]">${escapeHtmlAttr(categoryName)}</a><span aria-hidden="true">·</span><span>${escapeHtmlAttr(originLabel)}</span></div><h1 class="font-editorial text-3xl sm:text-4xl font-bold leading-tight text-[#081B3A] text-balance mb-3">${escapeHtmlAttr(title)}</h1>${subtitle ? `<p class="text-lg text-[#475569] leading-relaxed mb-4">${escapeHtmlAttr(subtitle)}</p>` : ''}<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] py-3 mb-6 border-y border-slate-200"><a href="/penulis/${escapeHtmlAttr(encodeURIComponent(authorSlug))}" class="font-medium text-[#172033]">${escapeHtmlAttr(authorName)}</a>${pubDate ? `<span aria-hidden="true">·</span><time${pubRaw ? ` datetime="${escapeHtmlAttr(pubRaw)}"` : ''} class="font-mono-tabular">${escapeHtmlAttr(pubDate)}</time>` : ''}<span aria-hidden="true">·</span><span>${readingMinutes} menit baca</span></div>${figureBlock}${excerpt ? `<p class="text-base text-[#172033] leading-relaxed">${escapeHtmlAttr(excerpt)}</p>` : ''}</div></div></article></main></div>`;
+  const related = (options.relatedArticles ?? [])
+    .filter((a) => String(a.slug ?? '').trim().toLowerCase() !== slug.toLowerCase())
+    .slice(0, 6);
+
+  const relatedAsideHtml =
+    related.length > 0 || categories.length > 0
+      ? `<aside class="lg:col-span-4 space-y-6">${related.length > 0 ? `<div class="bg-[#F4F5F7] border border-slate-200 rounded-md p-5"><h2 class="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-3 border-b border-slate-300">Berita Lainnya</h2><ul class="space-y-3">${related.map((item) => { const rSlug = String(item.slug ?? '').trim(); const rTitle = String(item.title ?? '').trim(); const rCat = String(item.categoryName ?? 'Berita').trim(); return `<li><a href="/berita/${escapeHtmlAttr(encodeURIComponent(rSlug))}" class="text-sm font-semibold text-[#172033] leading-snug block">${escapeHtmlAttr(rTitle)}</a><span class="text-xs text-[#475569]">${escapeHtmlAttr(rCat)}</span></li>`; }).join('')}</ul></div>` : ''}${categories.length > 0 ? `<div class="border border-slate-200 rounded-md p-5 bg-white"><h2 class="font-editorial text-lg font-bold text-[#081B3A] pb-3 mb-3 border-b border-slate-200">Rubrik Kategori</h2><ul class="divide-y divide-slate-100">${categories.map((cat) => `<li><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(cat.slug))}" class="py-1.5 block text-sm text-[#172033]">${escapeHtmlAttr(cat.name)}</a></li>`).join('')}</ul></div>` : ''}</aside>`
+      : '';
+
+  return `<div class="min-h-dvh flex flex-col bg-white text-[#172033]">${buildSsrHeaderHtml(tagline, categories)}<main id="main-content" class="flex-1"><article class="max-w-7xl mx-auto px-4 sm:px-6 py-8"><nav aria-label="Breadcrumb" class="text-xs text-[#475569] mb-4"><a href="/">Beranda</a> / <a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}">${escapeHtmlAttr(categoryName)}</a> / <span>${escapeHtmlAttr(title)}</span></nav><div class="grid grid-cols-1 lg:grid-cols-12 gap-10"><div class="lg:col-span-8"><div class="flex flex-wrap items-center gap-2 text-xs text-[#475569] mb-3"><a href="/kategori/${escapeHtmlAttr(encodeURIComponent(categorySlug))}" class="font-semibold uppercase tracking-wider text-[#B52335]">${escapeHtmlAttr(categoryName)}</a><span aria-hidden="true">·</span><span>${escapeHtmlAttr(originLabel)}</span></div><h1 class="font-editorial text-3xl sm:text-4xl font-bold leading-tight text-[#081B3A] text-balance mb-3">${escapeHtmlAttr(title)}</h1>${subtitle ? `<p class="text-lg text-[#475569] leading-relaxed mb-4">${escapeHtmlAttr(subtitle)}</p>` : ''}<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] py-3 mb-6 border-y border-slate-200"><a href="/penulis/${escapeHtmlAttr(encodeURIComponent(authorSlug))}" class="font-medium text-[#172033]">${escapeHtmlAttr(authorName)}</a>${pubDate ? `<span aria-hidden="true">·</span><time${pubRaw ? ` datetime="${escapeHtmlAttr(pubRaw)}"` : ''} class="font-mono-tabular">${escapeHtmlAttr(pubDate)}</time>` : ''}<span aria-hidden="true">·</span><span>${readingMinutes} menit baca</span></div>${figureBlock}${excerpt ? `<section><h2 class="font-editorial text-xl font-bold text-[#081B3A] mb-2">Ringkasan Berita</h2><p class="text-base text-[#172033] leading-relaxed">${escapeHtmlAttr(excerpt)}</p></section>` : ''}</div>${relatedAsideHtml}</div></article></main>${buildSsrFooterHtml(siteName, categories)}</div>`;
 }
 
 export async function buildPagePerformanceHints(
@@ -485,9 +625,14 @@ export async function buildPagePerformanceHints(
     const allArticles = Array.isArray(fullBootstrap.articles)
       ? (fullBootstrap.articles as BootstrapArticleLike[])
       : [];
+    const categories = normalizeSsrCategories(fullBootstrap.categories);
     const inlineBootstrap = buildInlineBootstrapPayload(fullBootstrap, {
       focusArticleSlug: kind === 'article' ? slug : undefined,
     });
+    const siteSettings = (fullBootstrap.siteSettings ??
+      BOOTSTRAP_DEFAULT_SITE_SETTING) as Record<string, unknown>;
+    const siteName = String(siteSettings.siteName ?? BOOTSTRAP_DEFAULT_SITE_SETTING.siteName);
+    const tagline = String(siteSettings.tagline ?? BOOTSTRAP_DEFAULT_SITE_SETTING.tagline);
 
     if (kind === 'home') {
       const hero = selectBootstrapHeroArticle(allArticles);
@@ -499,13 +644,14 @@ export async function buildPagePerformanceHints(
             origin
           )
         : null;
-      const siteSettings = (fullBootstrap.siteSettings ??
-        BOOTSTRAP_DEFAULT_SITE_SETTING) as Record<string, unknown>;
       const ssrShellHtml = hero
         ? buildHomeSsrShellHtml({
-            tagline: String(siteSettings.tagline ?? BOOTSTRAP_DEFAULT_SITE_SETTING.tagline),
+            siteName,
+            tagline,
             breakingEnabled: Boolean(siteSettings.breakingBannerEnabled ?? true),
             hero,
+            articles: allArticles,
+            categories,
             preloadImage,
           })
         : null;
@@ -526,12 +672,13 @@ export async function buildPagePerformanceHints(
         )
       : null;
 
-    const siteSettings = (fullBootstrap.siteSettings ??
-      BOOTSTRAP_DEFAULT_SITE_SETTING) as Record<string, unknown>;
     const ssrShellHtml = matched
       ? buildArticleSsrShellHtml({
-          tagline: String(siteSettings.tagline ?? BOOTSTRAP_DEFAULT_SITE_SETTING.tagline),
+          siteName,
+          tagline,
           article: matched,
+          relatedArticles: allArticles,
+          categories,
           preloadImage,
         })
       : null;

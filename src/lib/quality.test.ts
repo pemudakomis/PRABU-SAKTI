@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { checkServerHealth } from '../../api/_lib/seoHtml';
-import { isExternalThirdPartyImageUrl } from './editorialLite';
+import {
+  buildArticleSsrShellHtml,
+  buildHomeSsrShellHtml,
+  checkServerHealth,
+  formatSeoTitleServer,
+} from '../../api/_lib/seoHtml';
+import { formatSeoTitle, isExternalThirdPartyImageUrl } from './editorialLite';
 import { classifyWebVitalRating, formatErrorReport } from './observability';
 
 test('checkServerHealth supports shallow mode without touching Firestore and deep mode with bounded status', async () => {
@@ -130,4 +135,100 @@ test('public/assets/aistudio contains no leftover debug artifacts and publicBoot
   assert.equal(bootstrapSrc.includes('BOOTSTRAP_CACHE_TTL_MS = 300_000'), true);
   assert.equal(bootstrapSrc.includes('VIEW_TOTALS_CACHE_TTL_MS = 900_000'), true);
   assert.equal(bootstrapSrc.includes('ARTICLE_VIEW_DAILY_SCAN_LIMIT = 120'), true);
+});
+
+test('formatSeoTitle and formatSeoTitleServer keep all live article titles within 60 chars cleanly', () => {
+  const shortTitle = 'Rakernas PKDI 2026 di Surabaya';
+  const mediumTitle = 'Prabu Sakti The Team Gelar Silaturahmi Bulanan di Sampang';
+  const longTitle =
+    'Prabu Sakti Salurkan Bantuan Sembako dan Uang Tunai kepada Warga di Ketapang Sampang';
+
+  assert.equal(formatSeoTitle(shortTitle, 'PRABU SAKTI'), 'Rakernas PKDI 2026 di Surabaya — PRABU SAKTI');
+  assert.equal(formatSeoTitleServer(shortTitle, 'PRABU SAKTI'), 'Rakernas PKDI 2026 di Surabaya — PRABU SAKTI');
+
+  assert.equal(formatSeoTitle(mediumTitle, 'PRABU SAKTI'), mediumTitle);
+  assert.equal(formatSeoTitleServer(mediumTitle, 'PRABU SAKTI'), mediumTitle);
+
+  const clientLong = formatSeoTitle(longTitle, 'PRABU SAKTI');
+  const serverLong = formatSeoTitleServer(longTitle, 'PRABU SAKTI');
+  assert.equal(clientLong, serverLong);
+  assert.equal(clientLong.length <= 60, true);
+  assert.equal(clientLong.endsWith('kepada'), false);
+  assert.equal(clientLong, 'Prabu Sakti Salurkan Bantuan Sembako dan Uang Tunai');
+});
+
+test('SSR home and article shells avoid duplicate H1, include H2 headings, and emit rich internal links', () => {
+  const articles = [
+    {
+      slug: 'artikel-satu',
+      title: 'Judul Artikel Utama Pertama',
+      excerpt: 'Ringkasan artikel pertama.',
+      categoryName: 'Sosial',
+      categorySlug: 'sosial',
+      authorName: 'Tim Redaksi',
+      authorSlug: 'prabusakti',
+    },
+    {
+      slug: 'artikel-dua',
+      title: 'Judul Artikel Kedua',
+      excerpt: 'Ringkasan artikel kedua.',
+      categoryName: 'Politik',
+      categorySlug: 'politik',
+      authorName: 'Tim Redaksi',
+      authorSlug: 'prabusakti',
+    },
+    {
+      slug: 'artikel-tiga',
+      title: 'Judul Artikel Ketiga',
+      excerpt: 'Ringkasan artikel ketiga.',
+      categoryName: 'Daerah',
+      categorySlug: 'daerah',
+      authorName: 'Tim Redaksi',
+      authorSlug: 'prabusakti',
+    },
+  ];
+  const categories = [
+    { slug: 'politik', name: 'Politik' },
+    { slug: 'sosial', name: 'Sosial' },
+    { slug: 'daerah', name: 'Daerah' },
+  ];
+
+  const homeHtml = buildHomeSsrShellHtml({
+    siteName: 'PRABU SAKTI',
+    tagline: 'Portal Berita Independen',
+    breakingEnabled: true,
+    hero: articles[0],
+    articles,
+    categories,
+    preloadImage: null,
+  });
+
+  const homeH1s = [...homeHtml.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => m[1]);
+  assert.equal(homeH1s.length, 1);
+  assert.equal(homeH1s[0].includes('PRABU SAKTI'), true);
+  assert.equal(homeH1s[0].includes('Judul Artikel Utama Pertama'), false);
+  assert.equal((homeHtml.match(/<h2\b/gi) ?? []).length >= 3, true);
+  assert.equal(homeHtml.includes('href="/berita/artikel-dua"'), true);
+  assert.equal(homeHtml.includes('href="/berita/artikel-tiga"'), true);
+  assert.equal(homeHtml.includes('href="/sitemap.xml"'), true);
+  assert.equal(homeHtml.includes('href="/tentang-kami"'), true);
+
+  const articleHtml = buildArticleSsrShellHtml({
+    siteName: 'PRABU SAKTI',
+    tagline: 'Portal Berita Independen',
+    article: articles[0],
+    relatedArticles: articles,
+    categories,
+    preloadImage: null,
+  });
+
+  const articleH1s = [...articleHtml.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => m[1]);
+  assert.equal(articleH1s.length, 1);
+  assert.equal(articleH1s[0], 'Judul Artikel Utama Pertama');
+  assert.notEqual(homeH1s[0], articleH1s[0]);
+  assert.equal((articleHtml.match(/<h2\b/gi) ?? []).length >= 3, true);
+  assert.equal(articleHtml.includes('href="/berita/artikel-dua"'), true);
+  assert.equal(articleHtml.includes('href="/berita/artikel-tiga"'), true);
+  assert.equal(articleHtml.includes('href="/kategori/politik"'), true);
+  assert.equal(articleHtml.includes('href="/tentang-kami"'), true);
 });

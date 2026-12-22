@@ -15,6 +15,7 @@ import {
   SeoPageResolution,
   buildNotFoundSeoMeta,
   findActiveRedirectTargetServer,
+  formatSeoTitleServer,
   getSiteMetaSummaryServer,
   resolveAbsoluteServerImageUrl,
 } from './seoHtml.js';
@@ -201,9 +202,7 @@ export async function resolvePublicPageSeo(
         );
     const data = res.ok ? res.docs[0]?.data : undefined;
     const rawTitle = String(data?.seoTitle || data?.title || def.title);
-    const pageTitle = rawTitle.includes(siteSummary.siteName)
-      ? rawTitle
-      : `${rawTitle} — ${siteSummary.siteName}`;
+    const pageTitle = formatSeoTitleServer(rawTitle, siteSummary.siteName);
     const pageDesc = String(data?.seoDescription || data?.subtitle || def.description).slice(0, 320);
 
     return {
@@ -335,9 +334,7 @@ export async function resolvePublicPageSeo(
 
     const a = doc.data;
     const rawHeadline = String(a.seoTitle || a.title || siteSummary.siteName);
-    const title = rawHeadline.includes(siteSummary.siteName)
-      ? rawHeadline
-      : `${rawHeadline} — ${siteSummary.siteName}`;
+    const title = formatSeoTitleServer(rawHeadline, siteSummary.siteName);
     const description = String(
       a.seoDescription || a.excerpt || siteSummary.description
     ).slice(0, 320);
@@ -512,7 +509,7 @@ export async function resolvePublicPageSeo(
       status: 200,
       cacheControl: 'public, s-maxage=600, stale-while-revalidate=3600',
       meta: {
-        title: `${rawTitle} — PRABU SAKTI PEDULI`,
+        title: formatSeoTitleServer(rawTitle, 'PRABU SAKTI PEDULI'),
         description,
         canonicalUrl,
         ogType: 'article',
@@ -638,7 +635,7 @@ export async function resolvePublicPageSeo(
       status: 200,
       cacheControl: 'public, s-maxage=600, stale-while-revalidate=3600',
       meta: {
-        title: `${label} — ${siteSummary.siteName}`,
+        title: formatSeoTitleServer(label, siteSummary.siteName),
         description,
         canonicalUrl,
         ogType: 'website',

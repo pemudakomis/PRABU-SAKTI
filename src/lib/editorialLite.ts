@@ -193,6 +193,54 @@ export function isSafeEditorImageUrl(url: string): boolean {
   return isSafeHttpUrl(trimmed);
 }
 
+const TRAILING_STOPWORDS = new Set([
+  'dan',
+  'atau',
+  'di',
+  'ke',
+  'dari',
+  'yang',
+  'untuk',
+  'pada',
+  'dengan',
+  'kepada',
+  'oleh',
+  'dalam',
+  'saat',
+  'tentang',
+  'sebagai',
+  'bagi',
+  'serta',
+]);
+
+export function formatSeoTitle(
+  rawTitle: string,
+  siteName: string,
+  maxLength: number = 60
+): string {
+  const cleanSite = (siteName || 'PRABU SAKTI').trim();
+  const cleanTitle = (rawTitle || cleanSite).replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) return cleanSite;
+
+  const hasBrand = cleanTitle.toLowerCase().includes(cleanSite.toLowerCase());
+  const withSuffix = hasBrand ? cleanTitle : `${cleanTitle} — ${cleanSite}`;
+  if (withSuffix.length <= maxLength) {
+    return withSuffix;
+  }
+  if (cleanTitle.length <= maxLength) {
+    return cleanTitle;
+  }
+
+  const slice = cleanTitle.slice(0, maxLength + 1);
+  const lastSpace = slice.lastIndexOf(' ');
+  const candidate = lastSpace >= Math.floor(maxLength * 0.5) ? slice.slice(0, lastSpace) : cleanTitle.slice(0, maxLength);
+  const words = candidate.replace(/[,:;.\-–—]+$/g, '').trim().split(/\s+/);
+  while (words.length > 3 && TRAILING_STOPWORDS.has(words[words.length - 1].toLowerCase())) {
+    words.pop();
+  }
+  return words.join(' ').replace(/[,:;.\-–—]+$/g, '').trim() || cleanTitle.slice(0, maxLength).trim();
+}
+
 export function isExternalThirdPartyImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed || trimmed.startsWith('/') || trimmed.toLowerCase().startsWith('data:')) {

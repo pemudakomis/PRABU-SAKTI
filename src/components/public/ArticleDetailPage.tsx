@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Share2 } from 'lucide-react';
 import {
+  formatSeoTitle,
   formatWibDate,
   getContentOriginLabel,
   sanitizeArticleHtmlClient,
@@ -136,7 +137,7 @@ export function ArticleDetailPage({
 
   useDocumentSeo({
     title: activeArticle
-      ? `${activeArticle.seoTitle || activeArticle.title} — ${siteSettings.siteName}`
+      ? formatSeoTitle(activeArticle.seoTitle || activeArticle.title, siteSettings.siteName)
       : loading
         ? `Memuat Berita — ${siteSettings.siteName}`
         : `Artikel Tidak Ditemukan — ${siteSettings.siteName}`,

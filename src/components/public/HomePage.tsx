@@ -169,7 +169,15 @@ export function HomePage({
 
       {/* Hero Lead Story */}
       {heroArticle ? (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-10 border-b border-slate-200">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-10 border-b border-slate-200">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 mb-6 border-b border-slate-200">
+            <h1 className="font-editorial text-lg sm:text-xl font-bold tracking-tight text-[#081B3A]">
+              {siteSettings.siteName} — Portal Berita &amp; Aksi Sosial
+            </h1>
+            <span className="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider text-[#B52335]">
+              Edisi Utama
+            </span>
+          </div>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
             <div className="lg:col-span-7">
               <AppLink href={`/berita/${heroArticle.slug}`} className="block group">
@@ -202,14 +210,14 @@ export function HomePage({
                 <span>{getContentOriginLabel(heroArticle.contentOrigin)}</span>
               </div>
 
-              <h1 className="font-editorial text-2xl sm:text-3xl lg:text-[2.25rem] font-bold leading-tight text-[#081B3A] text-balance mb-4">
+              <h2 className="font-editorial text-2xl sm:text-3xl lg:text-[2.25rem] font-bold leading-tight text-[#081B3A] text-balance mb-4">
                 <AppLink
                   href={`/berita/${heroArticle.slug}`}
                   className="hover:text-[#B52335] transition-colors"
                 >
                   {heroArticle.title}
                 </AppLink>
-              </h1>
+              </h2>
 
               <p className="text-base text-[#172033]/85 leading-relaxed mb-5">
                 {heroArticle.excerpt}
