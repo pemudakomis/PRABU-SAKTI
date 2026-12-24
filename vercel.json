@@ -69,6 +69,13 @@
       ]
     },
     {
+      "source": "/BingSiteAuth.xml",
+      "headers": [
+        { "key": "Content-Type", "value": "application/xml; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
       "source": "/.well-known/ard.json",
       "headers": [
         { "key": "Content-Type", "value": "application/json; charset=utf-8" },
@@ -199,7 +206,7 @@
       "destination": "/api/seo?type=page&kind=search"
     },
     {
-      "source": "/((?!api/|assets/|src/assets/|boot\\.js$|app\\.html$|index\\.html$|\\.well-known/|robots\\.txt$|llms\\.txt$|sitemap\\.xml$|news-sitemap\\.xml$|feed\\.xml$|favicon\\.ico$).+)",
+      "source": "/((?!api/|assets/|src/assets/|boot\\.js$|app\\.html$|index\\.html$|\\.well-known/|robots\\.txt$|llms\\.txt$|BingSiteAuth\\.xml$|sitemap\\.xml$|news-sitemap\\.xml$|feed\\.xml$|favicon\\.ico$).+)",
       "destination": "/api/seo?type=page&kind=notfound"
     }
   ]

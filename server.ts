@@ -159,6 +159,16 @@ app.get('/llms.txt', (_req, res) => {
   res.status(404).type('text/plain').send('Not found');
 });
 
+app.get('/BingSiteAuth.xml', (_req, res) => {
+  const filePath = path.resolve(process.cwd(), 'public', 'BingSiteAuth.xml');
+  if (fs.existsSync(filePath)) {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.sendFile(filePath);
+    return;
+  }
+  res.status(404).type('text/plain').send('Not found');
+});
+
 app.get('/.well-known/ard.json', (_req, res) => {
   const filePath = path.resolve(process.cwd(), 'public', '.well-known', 'ard.json');
   if (fs.existsSync(filePath)) {
@@ -215,6 +225,7 @@ function classifyPublicRouteForSeo(rawPath: string): { kind: string; slug?: stri
     rawPath === '/boot.js' ||
     rawPath === '/robots.txt' ||
     rawPath === '/llms.txt' ||
+    rawPath === '/BingSiteAuth.xml' ||
     rawPath === '/sitemap.xml' ||
     rawPath === '/news-sitemap.xml' ||
     rawPath === '/feed.xml' ||
