@@ -4,6 +4,7 @@ import {
   formatSeoTitle,
   formatWibDate,
   getContentOriginLabel,
+  resolveArticleSeoFlags,
   sanitizeArticleHtmlClient,
 } from '../../lib/editorialLite';
 import { AppLink, useRouter } from '../../lib/router';
@@ -28,6 +29,8 @@ export function ArticleDetailPage({
   const { navigate } = useRouter();
   const [article, setArticle] = useState<Article | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchFailed, setFetchFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   const [copied, setCopied] = useState(false);
 
   const allPublishedRef = useRef(allPublished);
@@ -43,6 +46,7 @@ export function ArticleDetailPage({
     let viewTimer: ReturnType<typeof setTimeout> | undefined;
     setArticle(null);
     setLoading(true);
+    setFetchFailed(false);
     fetchPublicArticleBySlug(slug)
       .then((res) => {
         if (!active) return;
@@ -50,10 +54,12 @@ export function ArticleDetailPage({
           navigate(`/berita/${res.redirectedTo}`, { replace: true });
           return;
         }
-        setArticle(res.article);
+        const resolved =
+          res.article ?? allPublishedRef.current.find((a) => a.slug === slug) ?? null;
+        setArticle(resolved);
         setLoading(false);
-        if (res.article) {
-          const articleId = res.article.id;
+        if (resolved) {
+          const articleId = resolved.id;
           viewTimer = setTimeout(() => {
             if (active) {
               void recordPublicArticleView(articleId);
@@ -65,6 +71,7 @@ export function ArticleDetailPage({
         if (!active) return;
         const fallback = allPublishedRef.current.find((a) => a.slug === slug) ?? null;
         setArticle(fallback);
+        setFetchFailed(!fallback);
         setLoading(false);
       });
     return () => {
@@ -73,9 +80,9 @@ export function ArticleDetailPage({
         clearTimeout(viewTimer);
       }
     };
-  }, [slug, navigate]);
+  }, [slug, navigate, retryKey]);
 
-  const activeArticle = article ?? (loading ? previewArticle : null);
+  const activeArticle = article ?? previewArticle;
   const origin = getSiteOrigin();
   const pageUrl = `${origin}/berita/${activeArticle?.slug || slug}`;
 
@@ -135,6 +142,12 @@ export function ArticleDetailPage({
     ];
   }, [activeArticle, canonicalAbsUrl, origin, siteSettings.siteName]);
 
+  const seoFlags = resolveArticleSeoFlags({
+    loading,
+    hasActiveArticle: Boolean(activeArticle),
+    fetchFailed,
+  });
+
   useDocumentSeo({
     title: activeArticle
       ? formatSeoTitle(activeArticle.seoTitle || activeArticle.title, siteSettings.siteName)
@@ -146,10 +159,10 @@ export function ArticleDetailPage({
     canonicalPath: canonicalForSeo,
     ogImage: activeArticle?.ogImageUrl || activeArticle?.featuredImageUrl,
     ogType: 'article',
-    noindex: !loading && !activeArticle,
+    noindex: seoFlags.noindex,
     jsonLd,
-    skipAnalytics: loading && !activeArticle,
-    skipHeadUpdate: loading && !activeArticle,
+    skipAnalytics: seoFlags.skipAnalytics,
+    skipHeadUpdate: seoFlags.skipHeadUpdate,
   });
 
   if (loading && !activeArticle) {
@@ -183,6 +196,36 @@ export function ArticleDetailPage({
   }
 
   if (!activeArticle) {
+    if (fetchFailed) {
+      return (
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-20 text-center">
+          <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#B52335] font-semibold mb-2">
+            Gangguan Sementara
+          </p>
+          <h1 className="font-editorial text-3xl font-bold text-[#081B3A] mb-3">
+            Gagal Memuat Isi Berita
+          </h1>
+          <p className="text-sm text-[#475569] mb-8">
+            Koneksi ke server sedang terganggu. Silakan coba muat ulang artikel ini.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setRetryKey((k) => k + 1)}
+              className="px-5 py-2.5 bg-[#081B3A] text-white text-sm font-semibold rounded hover:bg-[#0f2b57]"
+            >
+              Coba Lagi
+            </button>
+            <AppLink
+              href="/"
+              className="px-5 py-2.5 border border-slate-300 text-[#172033] text-sm font-semibold rounded hover:border-[#081B3A]"
+            >
+              Kembali ke Beranda
+            </AppLink>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-20 text-center">
         <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#B52335] font-semibold mb-2">

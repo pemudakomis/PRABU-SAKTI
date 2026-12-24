@@ -241,6 +241,20 @@ export function formatSeoTitle(
   return words.join(' ').replace(/[,:;.\-–—]+$/g, '').trim() || cleanTitle.slice(0, maxLength).trim();
 }
 
+export function resolveArticleSeoFlags(input: {
+  loading: boolean;
+  hasActiveArticle: boolean;
+  fetchFailed: boolean;
+}): { noindex: boolean; skipHeadUpdate: boolean; skipAnalytics: boolean } {
+  if (input.hasActiveArticle) {
+    return { noindex: false, skipHeadUpdate: false, skipAnalytics: false };
+  }
+  if (input.loading || input.fetchFailed) {
+    return { noindex: false, skipHeadUpdate: true, skipAnalytics: true };
+  }
+  return { noindex: true, skipHeadUpdate: false, skipAnalytics: false };
+}
+
 export function isExternalThirdPartyImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed || trimmed.startsWith('/') || trimmed.toLowerCase().startsWith('data:')) {

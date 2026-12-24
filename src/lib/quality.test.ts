@@ -7,7 +7,7 @@ import {
   checkServerHealth,
   formatSeoTitleServer,
 } from '../../api/_lib/seoHtml';
-import { formatSeoTitle, isExternalThirdPartyImageUrl } from './editorialLite';
+import { formatSeoTitle, isExternalThirdPartyImageUrl, resolveArticleSeoFlags } from './editorialLite';
 import { classifyWebVitalRating, formatErrorReport } from './observability';
 
 test('checkServerHealth supports shallow mode without touching Firestore and deep mode with bounded status', async () => {
@@ -231,4 +231,23 @@ test('SSR home and article shells avoid duplicate H1, include H2 headings, and e
   assert.equal(articleHtml.includes('href="/berita/artikel-tiga"'), true);
   assert.equal(articleHtml.includes('href="/kategori/politik"'), true);
   assert.equal(articleHtml.includes('href="/tentang-kami"'), true);
+});
+
+test('resolveArticleSeoFlags prevents flipping SSR article pages to noindex on loading or transient fetch failure', () => {
+  assert.deepEqual(
+    resolveArticleSeoFlags({ loading: true, hasActiveArticle: false, fetchFailed: false }),
+    { noindex: false, skipHeadUpdate: true, skipAnalytics: true }
+  );
+  assert.deepEqual(
+    resolveArticleSeoFlags({ loading: false, hasActiveArticle: false, fetchFailed: true }),
+    { noindex: false, skipHeadUpdate: true, skipAnalytics: true }
+  );
+  assert.deepEqual(
+    resolveArticleSeoFlags({ loading: false, hasActiveArticle: true, fetchFailed: false }),
+    { noindex: false, skipHeadUpdate: false, skipAnalytics: false }
+  );
+  assert.deepEqual(
+    resolveArticleSeoFlags({ loading: false, hasActiveArticle: false, fetchFailed: false }),
+    { noindex: true, skipHeadUpdate: false, skipAnalytics: false }
+  );
 });
