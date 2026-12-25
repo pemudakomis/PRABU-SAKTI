@@ -260,13 +260,15 @@ test('resolveArticleSeoFlags prevents flipping SSR article pages to noindex on l
   );
 });
 
-test('optimizeServerCloudinaryOgUrl and optimizeCloudinaryOgUrl rewrite raw Cloudinary uploads to 1200x630 JPEG idempotently', () => {
+test('optimizeServerCloudinaryOgUrl and optimizeCloudinaryOgUrl rewrite raw Cloudinary uploads to 1200x630 baseline JPEG idempotently', () => {
   const raw = 'https://res.cloudinary.com/gurizvn2/image/upload/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
   const expected =
-    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
+    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_80,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
 
   assert.equal(optimizeServerCloudinaryOgUrl(raw), expected);
   assert.equal(optimizeCloudinaryOgUrl(raw), expected);
+  assert.equal(expected.includes(':'), true); // only https://
+  assert.equal(expected.replace('https://', '').includes(':'), false);
 
   // Idempotent when a transform already exists
   assert.equal(optimizeServerCloudinaryOgUrl(expected), expected);
@@ -290,7 +292,7 @@ test('resolveAbsoluteServerImageUrl returns 1200x630 JPEG metadata for Cloudinar
   const resolved = resolveAbsoluteServerImageUrl(raw, 'https://www.prabu-sakti.com');
   assert.equal(
     resolved.url,
-    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg'
+    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_80,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg'
   );
   assert.equal(resolved.isDefault, false);
   assert.equal(resolved.width, 1200);
@@ -310,11 +312,12 @@ test('resolveAbsoluteServerImageUrl returns 1200x630 JPEG metadata for Cloudinar
   assert.equal(external.type, undefined);
 });
 
-test('injectSeoIntoHtml emits og:image:secure_url, og:image:type, width, and height for optimized OG images', () => {
+test('injectSeoIntoHtml emits OG tags at top of head before large inline CSS and keeps vercel.json bot regex updated', () => {
   const ogUrl =
-    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
+    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_80,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
+  const largeCss = `<style>${'body{color:red}'.repeat(4000)}</style>`;
   const html = injectSeoIntoHtml(
-    '<!doctype html><html><head><title>Old</title></head><body><div id="root"></div></body></html>',
+    `<!doctype html><html><head><meta charset="UTF-8" />${largeCss}<title>Old</title></head><body><div id="root"></div></body></html>`,
     {
       title: 'Jumat Berkah di Mabes Prabu Sakti',
       description: 'Agenda santunan rutin 1.600 anak yatim piatu.',
@@ -335,5 +338,17 @@ test('injectSeoIntoHtml emits og:image:secure_url, og:image:type, width, and hei
   assert.equal(html.includes('<meta property="og:image:width" content="1200" />'), true);
   assert.equal(html.includes('<meta property="og:image:height" content="630" />'), true);
   assert.equal(html.includes(`<meta name="twitter:image" content="${ogUrl}" />`), true);
+
+  const ogIdx = html.indexOf('<meta property="og:image"');
+  const styleIdx = html.indexOf('<style>');
+  assert.equal(ogIdx > 0 && ogIdx < 2000, true);
+  assert.equal(ogIdx < styleIdx, true);
+
+  const vercel = JSON.parse(fs.readFileSync('vercel.json', 'utf8')) as {
+    rewrites: Array<{ source: string; has?: Array<{ value: string }> }>;
+  };
+  const articleBotRewrite = vercel.rewrites.find((r) => r.source === '/berita/:slug' && r.has?.length);
+  assert.ok(articleBotRewrite?.has?.[0]?.value.includes('meta-externalagent'));
+  assert.ok(articleBotRewrite?.has?.[0]?.value.includes('meta-externalfetcher'));
 });
 

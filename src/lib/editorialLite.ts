@@ -448,7 +448,7 @@ export function optimizeCloudinaryUrl(url: string, width: number): string {
   return `${prefix}f_auto,q_auto,c_limit,w_${safeWidth}/${rest}`;
 }
 
-export const CLOUDINARY_OG_TRANSFORM = 'c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg';
+export const CLOUDINARY_OG_TRANSFORM = 'c_fill,w_1200,h_630,g_auto,q_80,f_jpg';
 
 export function optimizeCloudinaryOgUrl(url: string): string {
   const trimmed = url.trim();

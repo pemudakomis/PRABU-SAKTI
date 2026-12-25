@@ -105,7 +105,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot).*"
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|meta-externalfetcher|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot|Pinterest|Linespider|line-poker|KakaoTalk|Viber|SkypeUriPreview|Embedly|Iframely).*"
         }
       ],
       "destination": "/api/seo?type=meta&kind=article&slug=:slug"
@@ -116,7 +116,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot).*"
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|meta-externalfetcher|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot|Pinterest|Linespider|line-poker|KakaoTalk|Viber|SkypeUriPreview|Embedly|Iframely).*"
         }
       ],
       "destination": "/api/seo?type=meta&kind=social&slug=:slug"

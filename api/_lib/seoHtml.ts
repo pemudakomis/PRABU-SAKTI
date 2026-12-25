@@ -312,7 +312,7 @@ ${extraOgImageMeta.length > 0 ? `${extraOgImageMeta.join('\n')}\n` : ''}    <met
 </html>`;
 }
 
-export const SERVER_CLOUDINARY_OG_TRANSFORM = 'c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg';
+export const SERVER_CLOUDINARY_OG_TRANSFORM = 'c_fill,w_1200,h_630,g_auto,q_80,f_jpg';
 
 export function resolveAbsoluteServerImageUrl(
   rawUrl: unknown,
@@ -775,7 +775,7 @@ export function injectSeoIntoHtml(
     );
   }
 
-  const headLines: string[] = [
+  const earlyHeadLines: string[] = [
     `    <title>${escapeHtmlAttr(meta.title)}</title>`,
     `    <meta name="description" content="${escapeHtmlAttr(meta.description)}" />`,
     `    <meta name="robots" content="${meta.noindex ? 'noindex, nofollow' : 'index, follow'}" />`,
@@ -790,23 +790,23 @@ export function injectSeoIntoHtml(
   ];
 
   if (meta.ogImage.startsWith('https://')) {
-    headLines.push(
+    earlyHeadLines.push(
       `    <meta property="og:image:secure_url" content="${escapeHtmlAttr(meta.ogImage)}" />`
     );
   }
   if (meta.ogImageType) {
-    headLines.push(
+    earlyHeadLines.push(
       `    <meta property="og:image:type" content="${escapeHtmlAttr(meta.ogImageType)}" />`
     );
   }
   if (meta.ogImageWidth && meta.ogImageHeight) {
-    headLines.push(
+    earlyHeadLines.push(
       `    <meta property="og:image:width" content="${meta.ogImageWidth}" />`,
       `    <meta property="og:image:height" content="${meta.ogImageHeight}" />`
     );
   }
 
-  headLines.push(
+  earlyHeadLines.push(
     `    <meta name="twitter:card" content="summary_large_image" />`,
     `    <meta name="twitter:title" content="${escapeHtmlAttr(meta.title)}" />`,
     `    <meta name="twitter:description" content="${escapeHtmlAttr(meta.description)}" />`,
@@ -814,13 +814,15 @@ export function injectSeoIntoHtml(
   );
 
   if (validGsc) {
-    headLines.push(
+    earlyHeadLines.push(
       `    <meta name="google-site-verification" content="${escapeHtmlAttr(validGsc)}" />`
     );
   }
 
+  const lateHeadLines: string[] = [];
+
   if (validGa && !nextHtml.includes('https://www.googletagmanager.com/gtag/js')) {
-    headLines.push(
+    lateHeadLines.push(
       `    <script async src="https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(validGa)}"></script>`
     );
   }
@@ -828,7 +830,7 @@ export function injectSeoIntoHtml(
   if (perfHints?.preloadImage?.preconnectOrigin) {
     const preconnectHref = perfHints.preloadImage.preconnectOrigin;
     if (!nextHtml.includes(`href="${preconnectHref}"`)) {
-      headLines.push(
+      earlyHeadLines.push(
         `    <link rel="preconnect" href="${escapeHtmlAttr(preconnectHref)}" />`
       );
     }
@@ -836,29 +838,44 @@ export function injectSeoIntoHtml(
 
   if (perfHints?.preloadImage?.href) {
     const preload = perfHints.preloadImage;
-    headLines.push(
+    earlyHeadLines.push(
       `    <link rel="preload" as="image" fetchpriority="high" href="${escapeHtmlAttr(preload.href)}"${preload.imageSrcSet ? ` imagesrcset="${escapeHtmlAttr(preload.imageSrcSet)}"` : ''}${preload.imageSizes ? ` imagesizes="${escapeHtmlAttr(preload.imageSizes)}"` : ''}${preload.referrerPolicy ? ` referrerpolicy="${preload.referrerPolicy}"` : ''} />`
     );
   }
 
   if (!meta.noindex && meta.jsonLd.length > 0) {
     for (const item of meta.jsonLd) {
-      headLines.push(
+      lateHeadLines.push(
         `    <script type="application/ld+json" data-prabu-jsonld="true">${sanitizeJsonLdScriptContent(item)}</script>`
       );
     }
   }
 
   if (perfHints?.inlineBootstrap) {
-    headLines.push(
+    lateHeadLines.push(
       `    <script id="__PRABU_BOOTSTRAP__" type="application/json">${sanitizeJsonLdScriptContent(perfHints.inlineBootstrap)}</script>`
     );
   }
 
-  const headBlock = `${headLines.join('\n')}\n  </head>`;
-  let outputHtml = /<\/head>/i.test(nextHtml)
-    ? nextHtml.replace(/<\/head>/i, () => headBlock)
-    : `${headLines.join('\n')}\n${nextHtml}`;
+  let outputHtml = nextHtml;
+  const earlyBlock = earlyHeadLines.join('\n');
+  if (/<meta\b[^>]*charset=["'][^"']+["'][^>]*\/?>/i.test(outputHtml)) {
+    outputHtml = outputHtml.replace(
+      /(<meta\b[^>]*charset=["'][^"']+["'][^>]*\/?>)/i,
+      (match) => `${match}\n${earlyBlock}`
+    );
+  } else if (/<head[^>]*>/i.test(outputHtml)) {
+    outputHtml = outputHtml.replace(/(<head[^>]*>)/i, (match) => `${match}\n${earlyBlock}`);
+  } else {
+    outputHtml = `${earlyBlock}\n${outputHtml}`;
+  }
+
+  if (lateHeadLines.length > 0) {
+    const lateBlock = `${lateHeadLines.join('\n')}\n  </head>`;
+    outputHtml = /<\/head>/i.test(outputHtml)
+      ? outputHtml.replace(/<\/head>/i, () => lateBlock)
+      : `${outputHtml}\n${lateHeadLines.join('\n')}`;
+  }
 
   if (perfHints?.ssrShellHtml) {
     outputHtml = outputHtml.replace(

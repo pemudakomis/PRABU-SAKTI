@@ -201,7 +201,7 @@ app.get('/feed.xml', async (req, res) => {
   res.status(out.status).type(out.contentType).send(out.body);
 });
 
-const SOCIAL_BOT_UA = /(WhatsApp|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot)/i;
+const SOCIAL_BOT_UA = /(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|meta-externalfetcher|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot|Pinterest|Linespider|line-poker|KakaoTalk|Viber|SkypeUriPreview|Embedly|Iframely)/i;
 
 const STATIC_PUBLIC_SLUGS = new Set([
   'tentang-kami',
