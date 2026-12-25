@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { CLOUDINARY_OG_TRANSFORM, optimizeCloudinaryOgUrl } from './editorialLite';
 import { DEFAULT_OG_IMAGE_PATH } from './publicDefaults';
 
 export interface SeoHeadProps {
@@ -86,6 +87,11 @@ function setMetaTag(attr: 'name' | 'property', key: string, content: string) {
   el.setAttribute('content', content);
 }
 
+function removeMetaTag(attr: 'name' | 'property', key: string) {
+  const el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  if (el) el.remove();
+}
+
 function setCanonical(href: string) {
   let el = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
   if (!el) {
@@ -160,8 +166,12 @@ export function useDocumentSeo({
     if (skipHeadUpdate) return;
     const origin = getSiteOrigin();
     const canonicalUrl = toAbsoluteUrl(canonicalPath, origin);
-    const resolvedOgImage =
+    const rawOgImage =
       toAbsoluteUrl(ogImage, origin) || toAbsoluteUrl(DEFAULT_OG_IMAGE_PATH, origin);
+    const resolvedOgImage = optimizeCloudinaryOgUrl(rawOgImage);
+    const isKnownJpg1200x630 =
+      resolvedOgImage.includes(`/${CLOUDINARY_OG_TRANSFORM}/`) ||
+      resolvedOgImage.endsWith(DEFAULT_OG_IMAGE_PATH);
 
     document.title = title;
     setMetaTag('name', 'description', description);
@@ -171,6 +181,20 @@ export function useDocumentSeo({
     setMetaTag('property', 'og:type', ogType);
     setMetaTag('property', 'og:url', canonicalUrl);
     setMetaTag('property', 'og:image', resolvedOgImage);
+    if (resolvedOgImage.startsWith('https://')) {
+      setMetaTag('property', 'og:image:secure_url', resolvedOgImage);
+    } else {
+      removeMetaTag('property', 'og:image:secure_url');
+    }
+    if (isKnownJpg1200x630) {
+      setMetaTag('property', 'og:image:type', 'image/jpeg');
+      setMetaTag('property', 'og:image:width', '1200');
+      setMetaTag('property', 'og:image:height', '630');
+    } else {
+      removeMetaTag('property', 'og:image:type');
+      removeMetaTag('property', 'og:image:width');
+      removeMetaTag('property', 'og:image:height');
+    }
     setMetaTag('name', 'twitter:title', title);
     setMetaTag('name', 'twitter:description', description);
     setMetaTag('name', 'twitter:image', resolvedOgImage);

@@ -364,7 +364,10 @@ export async function resolvePublicPageSeo(
         canonicalUrl,
         ogType: 'article',
         ogImage: resolvedImg.url,
-        ...(resolvedImg.isDefault ? { ogImageWidth: 1200, ogImageHeight: 630 } : {}),
+        ...(resolvedImg.width && resolvedImg.height
+          ? { ogImageWidth: resolvedImg.width, ogImageHeight: resolvedImg.height }
+          : {}),
+        ...(resolvedImg.type ? { ogImageType: resolvedImg.type } : {}),
         noindex: false,
         jsonLd: [
           {
@@ -514,7 +517,10 @@ export async function resolvePublicPageSeo(
         canonicalUrl,
         ogType: 'article',
         ogImage: resolvedImg.url,
-        ...(resolvedImg.isDefault ? { ogImageWidth: 1200, ogImageHeight: 630 } : {}),
+        ...(resolvedImg.width && resolvedImg.height
+          ? { ogImageWidth: resolvedImg.width, ogImageHeight: resolvedImg.height }
+          : {}),
+        ...(resolvedImg.type ? { ogImageType: resolvedImg.type } : {}),
         noindex: false,
         jsonLd: [
           {

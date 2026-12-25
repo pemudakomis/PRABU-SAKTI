@@ -448,6 +448,19 @@ export function optimizeCloudinaryUrl(url: string, width: number): string {
   return `${prefix}f_auto,q_auto,c_limit,w_${safeWidth}/${rest}`;
 }
 
+export const CLOUDINARY_OG_TRANSFORM = 'c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg';
+
+export function optimizeCloudinaryOgUrl(url: string): string {
+  const trimmed = url.trim();
+  const match = CLOUDINARY_UPLOAD_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const [, prefix, rest] = match;
+  if (!rest || CLOUDINARY_EXISTING_TRANSFORM_RE.test(rest)) {
+    return trimmed;
+  }
+  return `${prefix}${CLOUDINARY_OG_TRANSFORM}/${rest}`;
+}
+
 export function buildResponsiveImageProps(
   src: string,
   options?: { widths?: number[]; defaultWidth?: number; sizes?: string }

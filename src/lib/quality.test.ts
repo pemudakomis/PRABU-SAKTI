@@ -6,8 +6,16 @@ import {
   buildHomeSsrShellHtml,
   checkServerHealth,
   formatSeoTitleServer,
+  injectSeoIntoHtml,
+  optimizeServerCloudinaryOgUrl,
+  resolveAbsoluteServerImageUrl,
 } from '../../api/_lib/seoHtml';
-import { formatSeoTitle, isExternalThirdPartyImageUrl, resolveArticleSeoFlags } from './editorialLite';
+import {
+  formatSeoTitle,
+  isExternalThirdPartyImageUrl,
+  optimizeCloudinaryOgUrl,
+  resolveArticleSeoFlags,
+} from './editorialLite';
 import { classifyWebVitalRating, formatErrorReport } from './observability';
 
 test('checkServerHealth supports shallow mode without touching Firestore and deep mode with bounded status', async () => {
@@ -251,3 +259,81 @@ test('resolveArticleSeoFlags prevents flipping SSR article pages to noindex on l
     { noindex: true, skipHeadUpdate: false, skipAnalytics: false }
   );
 });
+
+test('optimizeServerCloudinaryOgUrl and optimizeCloudinaryOgUrl rewrite raw Cloudinary uploads to 1200x630 JPEG idempotently', () => {
+  const raw = 'https://res.cloudinary.com/gurizvn2/image/upload/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
+  const expected =
+    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
+
+  assert.equal(optimizeServerCloudinaryOgUrl(raw), expected);
+  assert.equal(optimizeCloudinaryOgUrl(raw), expected);
+
+  // Idempotent when a transform already exists
+  assert.equal(optimizeServerCloudinaryOgUrl(expected), expected);
+  assert.equal(optimizeCloudinaryOgUrl(expected), expected);
+
+  const preTransformed =
+    'https://res.cloudinary.com/gurizvn2/image/upload/f_auto,q_auto,w_800/v1/sample.jpg';
+  assert.equal(optimizeServerCloudinaryOgUrl(preTransformed), preTransformed);
+  assert.equal(optimizeCloudinaryOgUrl(preTransformed), preTransformed);
+
+  // Leaves non-Cloudinary URLs and empty strings untouched
+  const external = 'https://cloud.jpnn.com/photo/abc.jpg';
+  assert.equal(optimizeServerCloudinaryOgUrl(external), external);
+  assert.equal(optimizeCloudinaryOgUrl(external), external);
+  assert.equal(optimizeServerCloudinaryOgUrl(''), '');
+  assert.equal(optimizeCloudinaryOgUrl(''), '');
+});
+
+test('resolveAbsoluteServerImageUrl returns 1200x630 JPEG metadata for Cloudinary uploads and default OG image', () => {
+  const raw = 'https://res.cloudinary.com/gurizvn2/image/upload/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
+  const resolved = resolveAbsoluteServerImageUrl(raw, 'https://www.prabu-sakti.com');
+  assert.equal(
+    resolved.url,
+    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg'
+  );
+  assert.equal(resolved.isDefault, false);
+  assert.equal(resolved.width, 1200);
+  assert.equal(resolved.height, 630);
+  assert.equal(resolved.type, 'image/jpeg');
+
+  const fallback = resolveAbsoluteServerImageUrl('data:image/png;base64,AAAA', 'https://www.prabu-sakti.com/');
+  assert.equal(fallback.isDefault, true);
+  assert.equal(fallback.width, 1200);
+  assert.equal(fallback.height, 630);
+  assert.equal(fallback.type, 'image/jpeg');
+
+  const external = resolveAbsoluteServerImageUrl('https://cloud.jpnn.com/photo/abc.jpg', 'https://www.prabu-sakti.com');
+  assert.equal(external.url, 'https://cloud.jpnn.com/photo/abc.jpg');
+  assert.equal(external.isDefault, false);
+  assert.equal(external.width, undefined);
+  assert.equal(external.type, undefined);
+});
+
+test('injectSeoIntoHtml emits og:image:secure_url, og:image:type, width, and height for optimized OG images', () => {
+  const ogUrl =
+    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg/v1798165003/bg09ys2ekdjh0lt466sw.jpg';
+  const html = injectSeoIntoHtml(
+    '<!doctype html><html><head><title>Old</title></head><body><div id="root"></div></body></html>',
+    {
+      title: 'Jumat Berkah di Mabes Prabu Sakti',
+      description: 'Agenda santunan rutin 1.600 anak yatim piatu.',
+      canonicalUrl: 'https://www.prabu-sakti.com/berita/jumat-berkah',
+      ogType: 'article',
+      ogImage: ogUrl,
+      ogImageWidth: 1200,
+      ogImageHeight: 630,
+      ogImageType: 'image/jpeg',
+      noindex: false,
+      jsonLd: [],
+    }
+  );
+
+  assert.equal(html.includes(`<meta property="og:image" content="${ogUrl}" />`), true);
+  assert.equal(html.includes(`<meta property="og:image:secure_url" content="${ogUrl}" />`), true);
+  assert.equal(html.includes('<meta property="og:image:type" content="image/jpeg" />'), true);
+  assert.equal(html.includes('<meta property="og:image:width" content="1200" />'), true);
+  assert.equal(html.includes('<meta property="og:image:height" content="630" />'), true);
+  assert.equal(html.includes(`<meta name="twitter:image" content="${ogUrl}" />`), true);
+});
+

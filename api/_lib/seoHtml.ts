@@ -24,6 +24,7 @@ export interface SeoPageMetadata {
   ogImage: string;
   ogImageWidth?: number;
   ogImageHeight?: number;
+  ogImageType?: string;
   noindex: boolean;
   jsonLd: Array<Record<string, unknown>>;
 }
@@ -157,6 +158,9 @@ export async function renderSocialMetaHtml(
   let title = fallbackTitle;
   let description = fallbackDesc;
   let image = fallbackImg;
+  let imageWidth: number | undefined = 1200;
+  let imageHeight: number | undefined = 630;
+  let imageType: string | undefined = 'image/jpeg';
   const ogType = kind === 'article' ? 'article' : 'website';
 
   if (cleanSlug) {
@@ -248,17 +252,35 @@ export async function renderSocialMetaHtml(
           fields.featuredImageUrl?.stringValue ||
           fields.coverImageUrl?.stringValue;
 
-        if (docTitle) title = `${docTitle} — PRABU SAKTI`;
+        if (docTitle) title = formatSeoTitleServer(docTitle, 'PRABU SAKTI');
         if (docDesc) description = docDesc.slice(0, 320);
-        if (docImg && !/^data:/i.test(docImg)) {
-          image = /^https?:\/\//i.test(docImg)
-            ? docImg
-            : `${cleanOrigin}${docImg.startsWith('/') ? docImg : `/${docImg}`}`;
-        }
+        const resolvedImg = resolveAbsoluteServerImageUrl(docImg, cleanOrigin);
+        image = resolvedImg.url;
+        imageWidth = resolvedImg.width;
+        imageHeight = resolvedImg.height;
+        imageType = resolvedImg.type;
       }
     } catch {
       // Fall back to default metadata
     }
+  }
+
+  const extraOgImageMeta: string[] = [];
+  if (image.startsWith('https://')) {
+    extraOgImageMeta.push(
+      `    <meta property="og:image:secure_url" content="${escapeHtmlAttr(image)}" />`
+    );
+  }
+  if (imageType) {
+    extraOgImageMeta.push(
+      `    <meta property="og:image:type" content="${escapeHtmlAttr(imageType)}" />`
+    );
+  }
+  if (imageWidth && imageHeight) {
+    extraOgImageMeta.push(
+      `    <meta property="og:image:width" content="${imageWidth}" />`,
+      `    <meta property="og:image:height" content="${imageHeight}" />`
+    );
   }
 
   return `<!doctype html>
@@ -275,7 +297,7 @@ export async function renderSocialMetaHtml(
     <meta property="og:site_name" content="PRABU SAKTI" />
     <meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />
     <meta property="og:image" content="${escapeHtmlAttr(image)}" />
-    <meta name="twitter:card" content="summary_large_image" />
+${extraOgImageMeta.length > 0 ? `${extraOgImageMeta.join('\n')}\n` : ''}    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escapeHtmlAttr(title)}" />
     <meta name="twitter:description" content="${escapeHtmlAttr(description)}" />
     <meta name="twitter:image" content="${escapeHtmlAttr(image)}" />
@@ -290,21 +312,36 @@ export async function renderSocialMetaHtml(
 </html>`;
 }
 
+export const SERVER_CLOUDINARY_OG_TRANSFORM = 'c_fill,w_1200,h_630,g_auto,q_auto:good,f_jpg';
+
 export function resolveAbsoluteServerImageUrl(
   rawUrl: unknown,
   origin: string
-): { url: string; isDefault: boolean } {
+): { url: string; isDefault: boolean; width?: number; height?: number; type?: string } {
   const cleanOrigin = origin.replace(/\/$/, '');
   const str = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!str || /^data:/i.test(str)) {
-    return { url: `${cleanOrigin}${SERVER_DEFAULT_OG_IMAGE_PATH}`, isDefault: true };
+    return {
+      url: `${cleanOrigin}${SERVER_DEFAULT_OG_IMAGE_PATH}`,
+      isDefault: true,
+      width: 1200,
+      height: 630,
+      type: 'image/jpeg',
+    };
   }
   if (/^https?:\/\//i.test(str)) {
-    return { url: str, isDefault: false };
+    const optimized = optimizeServerCloudinaryOgUrl(str);
+    const isOgTransformed =
+      optimized !== str || optimized.includes(`/${SERVER_CLOUDINARY_OG_TRANSFORM}/`);
+    return isOgTransformed
+      ? { url: optimized, isDefault: false, width: 1200, height: 630, type: 'image/jpeg' }
+      : { url: optimized, isDefault: false };
   }
+  const isDefault = str === SERVER_DEFAULT_OG_IMAGE_PATH;
   return {
     url: `${cleanOrigin}${str.startsWith('/') ? str : `/${str}`}`,
-    isDefault: str === SERVER_DEFAULT_OG_IMAGE_PATH,
+    isDefault,
+    ...(isDefault ? { width: 1200, height: 630, type: 'image/jpeg' } : {}),
   };
 }
 
@@ -335,6 +372,17 @@ export function optimizeServerCloudinaryUrl(url: string, width: number): string 
     return trimmed;
   }
   return `${prefix}f_auto,q_auto,c_limit,w_${safeWidth}/${rest}`;
+}
+
+export function optimizeServerCloudinaryOgUrl(url: string): string {
+  const trimmed = url.trim();
+  const match = SERVER_CLOUDINARY_UPLOAD_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const [, prefix, rest] = match;
+  if (!rest || SERVER_CLOUDINARY_TRANSFORM_RE.test(rest)) {
+    return trimmed;
+  }
+  return `${prefix}${SERVER_CLOUDINARY_OG_TRANSFORM}/${rest}`;
 }
 
 export function buildHeroPreloadImageHint(
@@ -741,6 +789,16 @@ export function injectSeoIntoHtml(
     `    <meta property="og:image" content="${escapeHtmlAttr(meta.ogImage)}" />`,
   ];
 
+  if (meta.ogImage.startsWith('https://')) {
+    headLines.push(
+      `    <meta property="og:image:secure_url" content="${escapeHtmlAttr(meta.ogImage)}" />`
+    );
+  }
+  if (meta.ogImageType) {
+    headLines.push(
+      `    <meta property="og:image:type" content="${escapeHtmlAttr(meta.ogImageType)}" />`
+    );
+  }
   if (meta.ogImageWidth && meta.ogImageHeight) {
     headLines.push(
       `    <meta property="og:image:width" content="${meta.ogImageWidth}" />`,
