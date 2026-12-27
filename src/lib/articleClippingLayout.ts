@@ -431,3 +431,233 @@ export function formatClippingFooterDate(isoDate?: string | null): string {
     return `${String(safeDate.getDate()).padStart(2, '0')} ${INDO_MONTHS_UPPER[safeDate.getMonth()]} ${safeDate.getFullYear()}`;
   }
 }
+
+/** Exact half-scale A4 portrait ratio matching the PRABU SAKTI 2480x3508 template */
+export const CLIPPING_TEMPLATE_WIDTH = 1240;
+export const CLIPPING_TEMPLATE_HEIGHT = 1754;
+
+const ABBR_SUFFIX_RE =
+  /(?:\b(?:Rp|No|Dr|Drs|Ir|Prof|H|Hj|Moh|M|S|A|B|C|D|Kec|Kel|Kab|Des|Prov|Jl|dll|dsb|dkk|tsb|Yth|St|Bpk|Ibu)\.?|\d)$/i;
+
+/** Split Indonesian news paragraphs into sentences without breaking abbreviations or numbers. */
+export function splitSentences(text: string): string[] {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  const sentences: string[] = [];
+  let start = 0;
+
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if (ch !== '.' && ch !== '!' && ch !== '?') continue;
+    const next = cleaned[i + 1];
+    // Must be end-of-string or whitespace (optionally preceded by closing quote)
+    const afterQuote = next === '"' || next === '”' || next === '’' || next === "'";
+    const boundaryIdx = afterQuote ? i + 2 : i + 1;
+    if (boundaryIdx < cleaned.length && !/\s/.test(cleaned[boundaryIdx])) continue;
+
+    const candidate = cleaned.slice(start, boundaryIdx).trim();
+    if (ch === '.' && !afterQuote) {
+      const beforeDot = cleaned.slice(start, i);
+      if (ABBR_SUFFIX_RE.test(beforeDot)) continue;
+      // Avoid splitting single-letter initials like "M. Nasiri"
+      if (/(?:^|\s)[A-Z]$/.test(beforeDot)) continue;
+    }
+
+    if (candidate.length >= 16) {
+      sentences.push(candidate);
+      start = boundaryIdx;
+      i = boundaryIdx - 1;
+    }
+  }
+
+  const tail = cleaned.slice(start).trim();
+  if (tail) {
+    if (sentences.length > 0 && tail.length < 16) {
+      sentences[sentences.length - 1] += ` ${tail}`;
+    } else {
+      sentences.push(tail);
+    }
+  }
+  return sentences;
+}
+
+function getBlockPlainText(block: ClippingBlock): string {
+  if (block.type === 'heading') return block.text;
+  return block.runs.map((r) => r.text).join('').replace(/\s+/g, ' ').trim();
+}
+
+const NUMERIC_FACT_RE = /\b(?:rp\.?\s?\d+|\d+(?:[.,]\d+)?\s*(?:juta|ribu|miliar|persen|%|kk|orang|desa|kecamatan|tahun|unit|paket|anak)?)\b/i;
+const LOCATION_DATE_RE =
+  /\b(?:20\d{2}|januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|senin|selasa|rabu|kamis|jumat|sabtu|minggu|desa|kecamatan|kabupaten|kota|provinsi|surabaya|sampang|ketapang)\b/i;
+const KEY_ACTION_RE =
+  /\b(?:owner|ketua|pembina|bupati|gubernur|presiden|menteri|direktur|kepala|sekretaris|pengurus|relawan|mengatakan|menjelaskan|menegaskan|menyampaikan|berharap|menyalurkan|menyerahkan|menyelenggarakan|menggelar|bertujuan|melibatkan|berfokus|komitmen|dampak|manfaat|evaluasi|bantuan|program|operasional|ujar|ungkap)\b/i;
+const FILLER_BOILERPLATE_RE =
+  /\b(?:merupakan praktik penting|masyarakat yang ingin berpartisipasi|dianjurkan memahami|sesuai ketentuan yang relevan|transparansi laporan dari lembaga|hendaknya diikuti pencatatan|dalam jangka panjang)\b/i;
+
+export function scoreClippingBlockImportance(
+  block: ClippingBlock,
+  index: number,
+  total: number,
+  isFirstParagraph: boolean,
+  quoteRank: number
+): number {
+  if (block.type === 'heading') return -100;
+  if (isFirstParagraph && block.type === 'paragraph') return 1000;
+  if (block.type === 'blockquote') return Math.max(820, 920 - quoteRank * 25);
+
+  const text = getBlockPlainText(block);
+  let score = 30;
+
+  if (NUMERIC_FACT_RE.test(text)) score += 28;
+  if (LOCATION_DATE_RE.test(text)) score += 18;
+  if (KEY_ACTION_RE.test(text)) score += 20;
+
+  if (text.length >= 110 && text.length <= 420) score += 12;
+  else if (text.length > 560) score -= 10;
+  else if (text.length < 70) score -= 8;
+
+  if (FILLER_BOILERPLATE_RE.test(text)) score -= 45;
+
+  // Reward crisp early context paragraphs and non-boilerplate closing wrap-ups
+  if (index <= 2) score += 16;
+  if (index >= total - 2 && !FILLER_BOILERPLATE_RE.test(text)) score += 12;
+  if (block.type === 'listItem') score += 6;
+
+  return score;
+}
+
+function buildTrimmedParagraphBlock(block: ClippingBlock, maxSentences: number): ClippingBlock | null {
+  if (block.type !== 'paragraph') return null;
+  const plain = getBlockPlainText(block);
+  const sentences = splitSentences(plain);
+  if (sentences.length <= maxSentences) return block;
+  const kept = sentences.slice(0, maxSentences).join(' ');
+  return { type: 'paragraph', runs: [{ text: kept }] };
+}
+
+/**
+ * Deterministically condenses overly long article blocks to fit strictly inside 1 fixed A4 template sheet,
+ * preserving the lead, verbatim blockquotes, highest-density factual points, and original reading order.
+ */
+export function condenseClippingBlocks(
+  blocks: ClippingBlock[],
+  measureHeight: (candidate: ClippingBlock[]) => number,
+  maxHeight: number
+): { blocks: ClippingBlock[]; wasCondensed: boolean } {
+  if (blocks.length === 0) return { blocks, wasCondensed: false };
+  if (measureHeight(blocks) <= maxHeight) {
+    return { blocks, wasCondensed: false };
+  }
+
+  const firstParaIdx = blocks.findIndex((b) => b.type === 'paragraph');
+  let quoteRank = 0;
+
+  const ranked = blocks
+    .map((block, index) => {
+      const isQuote = block.type === 'blockquote';
+      const rank = isQuote ? quoteRank : -1;
+      if (isQuote) quoteRank += 1;
+      return {
+        index,
+        block,
+        isLead: index === firstParaIdx,
+        isQuote,
+        score: scoreClippingBlockImportance(block, index, blocks.length, index === firstParaIdx, rank),
+      };
+    })
+    .filter((entry) => entry.block.type !== 'heading');
+
+  const selectedMap = new Map<number, ClippingBlock>();
+  const assembleOrdered = () =>
+    Array.from(selectedMap.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([, block]) => block);
+
+  // 1. Seed with Lead paragraph
+  const leadEntry = ranked.find((r) => r.isLead);
+  if (leadEntry) {
+    selectedMap.set(leadEntry.index, leadEntry.block);
+    if (measureHeight(assembleOrdered()) > maxHeight) {
+      const trimmed2 = buildTrimmedParagraphBlock(leadEntry.block, 2);
+      if (trimmed2) selectedMap.set(leadEntry.index, trimmed2);
+      if (measureHeight(assembleOrdered()) > maxHeight) {
+        const trimmed1 = buildTrimmedParagraphBlock(leadEntry.block, 1);
+        if (trimmed1) selectedMap.set(leadEntry.index, trimmed1);
+      }
+    }
+  }
+
+  // 2. Preserve verbatim blockquotes intact (highest priority after lead)
+  const quoteEntries = ranked.filter((r) => r.isQuote).sort((a, b) => b.score - a.score);
+  for (const qe of quoteEntries) {
+    if (selectedMap.has(qe.index)) continue;
+    selectedMap.set(qe.index, qe.block);
+    if (measureHeight(assembleOrdered()) > maxHeight) {
+      selectedMap.delete(qe.index);
+    }
+  }
+
+  // 3. Add highest-scoring substantive paragraphs/list items while within 1-sheet budget
+  const bodyEntries = ranked
+    .filter((r) => !selectedMap.has(r.index) && !r.isQuote)
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+
+  const skippedEntries: typeof bodyEntries = [];
+  for (const entry of bodyEntries) {
+    selectedMap.set(entry.index, entry.block);
+    if (measureHeight(assembleOrdered()) > maxHeight) {
+      selectedMap.delete(entry.index);
+      skippedEntries.push(entry);
+    }
+  }
+
+  // 4. Fill remaining comfortable gap with leading verbatim sentence(s) of the best skipped paragraph
+  const currentHeight = measureHeight(assembleOrdered());
+  if (maxHeight - currentHeight >= 95 && skippedEntries.length > 0) {
+    for (const entry of skippedEntries) {
+      if (entry.block.type !== 'paragraph') continue;
+      for (const sc of [2, 1]) {
+        const trimmed = buildTrimmedParagraphBlock(entry.block, sc);
+        if (!trimmed || trimmed === entry.block) continue;
+        selectedMap.set(entry.index, trimmed);
+        if (measureHeight(assembleOrdered()) <= maxHeight) {
+          break;
+        }
+        selectedMap.delete(entry.index);
+      }
+      if (selectedMap.has(entry.index)) break;
+    }
+  }
+
+  // 5. Fallback guard: if even lead + quotes somehow overflowed, keep at least the top-scoring quote or first paragraph
+  if (selectedMap.size === 0) {
+    const firstValid = leadEntry ?? quoteEntries[0] ?? ranked[0];
+    if (firstValid) {
+      selectedMap.set(
+        firstValid.index,
+        buildTrimmedParagraphBlock(firstValid.block, 2) ?? firstValid.block
+      );
+    }
+  }
+
+  // 6. Keep clean non-orphan subheadings only if directly preceding a kept body block and room allows
+  const headingCandidates: number[] = [];
+  for (let i = 0; i < blocks.length - 1; i += 1) {
+    if (blocks[i].type !== 'heading') continue;
+    if (blocks[i + 1].type === 'heading') continue; // avoid stacked headings
+    if (selectedMap.has(i + 1)) {
+      headingCandidates.push(i);
+    }
+  }
+  for (const hIdx of headingCandidates) {
+    // Only add if the sheet still has comfortable room so we prioritize facts/quotes over headings
+    selectedMap.set(hIdx, blocks[hIdx]);
+    if (measureHeight(assembleOrdered()) > maxHeight) {
+      selectedMap.delete(hIdx);
+    }
+  }
+
+  const finalBlocks = assembleOrdered();
+  return { blocks: finalBlocks, wasCondensed: finalBlocks.length < blocks.length || selectedMap.size !== blocks.length || finalBlocks.some((b, i) => b !== blocks[i]) };
+}
+

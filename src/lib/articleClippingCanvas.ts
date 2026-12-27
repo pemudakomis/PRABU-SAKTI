@@ -1,6 +1,9 @@
 import {
   buildClippingFilename,
+  CLIPPING_TEMPLATE_HEIGHT,
+  CLIPPING_TEMPLATE_WIDTH,
   computeClippingBannerWords,
+  condenseClippingBlocks,
   formatClippingFooterDate,
   parseArticleHtmlToBlocks,
   resolveClippingPhotoUrl,
@@ -13,11 +16,10 @@ import {
 } from './articleClippingLayout';
 import { OFFICIAL_LOGO_PATH } from './publicDefaults';
 
-const CANVAS_WIDTH = 1240;
+const CANVAS_WIDTH = CLIPPING_TEMPLATE_WIDTH;
+const CANVAS_HEIGHT = CLIPPING_TEMPLATE_HEIGHT;
 const MARGIN_X = 72;
 const CONTENT_WIDTH = CANVAS_WIDTH - MARGIN_X * 2;
-const MAX_CANVAS_HEIGHT = 4000;
-const MIN_CANVAS_HEIGHT = 1754;
 
 const PAPER_BG = '#ECE8DD';
 const QUOTE_BG = '#E1DCD0';
@@ -544,7 +546,7 @@ export async function renderArticleClippingCanvas(
     return line;
   });
   const captionBarH = hasPhotoCard ? Math.max(54, 24 + captionLines.length * 19) : 0;
-  const photoBottomY = hasPhotoCard ? photoY + photoH + captionBarH + 14 : 0;
+  const photoBottomY = hasPhotoCard ? photoY + photoH + captionBarH + 26 : 0;
 
   if (hasPhotoCard && photoImg) {
     ops.push({
@@ -572,239 +574,325 @@ export async function renderArticleClippingCanvas(
     });
   }
 
-  const bodySize = 25;
-  const bodyLineH = 40;
-  const quoteSize = 24;
-  const quoteLineH = 38;
-  const footerReserveH = 148;
-  const maxBodyBottomY = MAX_CANVAS_HEIGHT - footerReserveH;
-  let truncated = false;
+  interface TypographyPreset {
+    bodySize: number;
+    bodyLineH: number;
+    paraGap: number;
+    quoteSize: number;
+    quoteLineH: number;
+    quotePadV: number;
+    quoteGap: number;
+    headingSize: number;
+    headingLineH: number;
+    headingGap: number;
+    listGap: number;
+    attrSize: number;
+    attrH: number;
+  }
+
+  const PRESET_COMFORTABLE: TypographyPreset = {
+    bodySize: 24,
+    bodyLineH: 38,
+    paraGap: 18,
+    quoteSize: 23,
+    quoteLineH: 35,
+    quotePadV: 24,
+    quoteGap: 24,
+    headingSize: 25,
+    headingLineH: 33,
+    headingGap: 10,
+    listGap: 10,
+    attrSize: 15,
+    attrH: 40,
+  };
+
+  const PRESET_COMPACT: TypographyPreset = {
+    bodySize: 22,
+    bodyLineH: 33,
+    paraGap: 14,
+    quoteSize: 21,
+    quoteLineH: 30,
+    quotePadV: 18,
+    quoteGap: 18,
+    headingSize: 23,
+    headingLineH: 29,
+    headingGap: 8,
+    listGap: 8,
+    attrSize: 14,
+    attrH: 34,
+  };
+
+  const cleanTags = (article.tagNames ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 3);
+  const footerLineY = CANVAS_HEIGHT - 78;
+  const tagReserveH = cleanTags.length > 0 ? 74 : 24;
+  const fullBodyLimitY = footerLineY - tagReserveH - 12;
+  const condensedNoteH = 34;
+  const condensedBodyLimitY = fullBodyLimitY - condensedNoteH;
+  const bodyStartY = y;
 
   const getAvailWidth = (curY: number) =>
     hasPhotoCard && curY < photoBottomY ? CONTENT_WIDTH - photoW - photoGap : CONTENT_WIDTH;
 
-  for (let bIdx = 0; bIdx < blocks.length; bIdx += 1) {
-    const block = blocks[bIdx];
-    if (y > maxBodyBottomY - 60) {
-      truncated = true;
-      break;
-    }
+  const layoutBodyBlocks = (
+    candidateBlocks: ClippingBlock[],
+    preset: TypographyPreset,
+    collectOps: boolean
+  ): { ops: DrawOperation[]; endY: number } => {
+    const localOps: DrawOperation[] = [];
+    let cy = bodyStartY;
+    const mBody = measureBody(preset.bodySize);
+    const mHeading = measureBody(preset.headingSize, true);
+    const mQuote = measureBody(preset.quoteSize, true, true);
 
-    if (block.type === 'heading') {
-      if (y + 52 > maxBodyBottomY) {
-        truncated = true;
-        break;
-      }
-      const avail = getAvailWidth(y);
-      const headingWrapped = wrapInlineRuns(
-        [{ text: block.text, bold: true }],
-        avail,
-        measureBody(27, true)
-      ).lines;
-      const startY = y + 8;
-      ops.push({
-        draw: (ctx) => {
-          headingWrapped.forEach((line, idx) => {
-            drawLineRuns(ctx, line, MARGIN_X, startY + idx * 36, 27, NAVY, true, false);
-          });
-        },
-      });
-      y = startY + headingWrapped.length * 36 + 14;
-      continue;
-    }
+    for (let bIdx = 0; bIdx < candidateBlocks.length; bIdx += 1) {
+      const block = candidateBlocks[bIdx];
 
-    if (block.type === 'paragraph') {
-      const mFn = measureBody(bodySize);
-      let remainingRuns: InlineRun[] = block.runs;
-      while (remainingRuns.length > 0) {
-        if (y + bodyLineH > maxBodyBottomY) {
-          truncated = true;
-          break;
-        }
-        const avail = getAvailWidth(y);
-        const isNarrow = hasPhotoCard && y < photoBottomY;
-        if (isNarrow) {
-          const linesLeft = Math.max(1, Math.ceil((photoBottomY - y) / bodyLineH));
-          const wrapped = wrapInlineRuns(remainingRuns, avail, mFn, { maxLines: linesLeft });
-          const startY = y + 18;
-          wrapped.lines.forEach((line, idx) => {
-            const isLastLineOfParagraph =
-              wrapped.overflowTokens.length === 0 && idx === wrapped.lines.length - 1;
-            const lineY = startY + idx * bodyLineH;
-            ops.push({
-              draw: (ctx) => {
-                drawJustifiedOrLeftLine(
+      if (block.type === 'heading') {
+        const avail = getAvailWidth(cy);
+        const headingWrapped = wrapInlineRuns(
+          [{ text: block.text, bold: true }],
+          avail,
+          mHeading
+        ).lines;
+        const startY = cy + preset.headingSize * 0.45;
+        if (collectOps) {
+          localOps.push({
+            draw: (ctx) => {
+              headingWrapped.forEach((line, idx) => {
+                drawLineRuns(
                   ctx,
                   line,
                   MARGIN_X,
-                  lineY,
-                  avail,
-                  bodySize,
-                  INK,
-                  !isLastLineOfParagraph
+                  startY + idx * preset.headingLineH,
+                  preset.headingSize,
+                  NAVY,
+                  true,
+                  false
                 );
-              },
-            });
+              });
+            },
           });
-          y += wrapped.lines.length * bodyLineH;
-          if (wrapped.overflowTokens.length > 0) {
-            y = Math.max(y, photoBottomY);
-            remainingRuns = tokensToRuns(wrapped.overflowTokens);
+        }
+        cy = startY + headingWrapped.length * preset.headingLineH + preset.headingGap;
+        continue;
+      }
+
+      if (block.type === 'paragraph') {
+        let remainingRuns: InlineRun[] = block.runs;
+        while (remainingRuns.length > 0) {
+          const avail = getAvailWidth(cy);
+          const isNarrow = hasPhotoCard && cy < photoBottomY;
+          if (isNarrow) {
+            const linesLeft = Math.max(1, Math.floor((photoBottomY - cy) / preset.bodyLineH));
+            const wrapped = wrapInlineRuns(remainingRuns, avail, mBody, { maxLines: linesLeft });
+            const startY = cy + Math.round(preset.bodySize * 0.78);
+            if (collectOps) {
+              wrapped.lines.forEach((line, idx) => {
+                const isLastLineOfParagraph =
+                  wrapped.overflowTokens.length === 0 && idx === wrapped.lines.length - 1;
+                const lineY = startY + idx * preset.bodyLineH;
+                localOps.push({
+                  draw: (ctx) => {
+                    drawJustifiedOrLeftLine(
+                      ctx,
+                      line,
+                      MARGIN_X,
+                      lineY,
+                      avail,
+                      preset.bodySize,
+                      INK,
+                      !isLastLineOfParagraph
+                    );
+                  },
+                });
+              });
+            }
+            cy += wrapped.lines.length * preset.bodyLineH;
+            if (wrapped.overflowTokens.length > 0) {
+              // Add clear gap below navy caption bar before resuming full-width lines
+              cy = Math.max(cy, photoBottomY + 6);
+              remainingRuns = tokensToRuns(wrapped.overflowTokens);
+            } else {
+              remainingRuns = [];
+            }
           } else {
+            const wrapped = wrapInlineRuns(remainingRuns, avail, mBody);
+            const startY = cy + Math.round(preset.bodySize * 0.78);
+            if (collectOps) {
+              wrapped.lines.forEach((line, idx) => {
+                const isLastLineOfParagraph = idx === wrapped.lines.length - 1;
+                const lineY = startY + idx * preset.bodyLineH;
+                localOps.push({
+                  draw: (ctx) => {
+                    drawJustifiedOrLeftLine(
+                      ctx,
+                      line,
+                      MARGIN_X,
+                      lineY,
+                      avail,
+                      preset.bodySize,
+                      INK,
+                      !isLastLineOfParagraph
+                    );
+                  },
+                });
+              });
+            }
+            cy += wrapped.lines.length * preset.bodyLineH;
             remainingRuns = [];
           }
-        } else {
-          const maxLinesAllowed = Math.max(1, Math.floor((maxBodyBottomY - y) / bodyLineH));
-          const wrapped = wrapInlineRuns(remainingRuns, avail, mFn, { maxLines: maxLinesAllowed });
-          const startY = y + 18;
-          wrapped.lines.forEach((line, idx) => {
-            const isLastLineOfParagraph =
-              wrapped.overflowTokens.length === 0 && idx === wrapped.lines.length - 1;
-            const lineY = startY + idx * bodyLineH;
-            ops.push({
-              draw: (ctx) => {
-                drawJustifiedOrLeftLine(
+        }
+        cy += preset.paraGap;
+        continue;
+      }
+
+      if (block.type === 'listItem') {
+        const avail = getAvailWidth(cy) - 34;
+        const wrapped = wrapInlineRuns(block.runs, avail, mBody);
+        const startY = cy + Math.round(preset.bodySize * 0.78);
+        const marker = block.marker;
+        if (collectOps) {
+          localOps.push({
+            draw: (ctx) => {
+              ctx.fillStyle = RED;
+              ctx.font = buildBodyFont(preset.bodySize, { bold: true });
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'alphabetic';
+              ctx.fillText(marker, MARGIN_X + 6, startY);
+              wrapped.lines.forEach((line, idx) => {
+                drawLineRuns(
                   ctx,
                   line,
-                  MARGIN_X,
-                  lineY,
-                  avail,
-                  bodySize,
-                  INK,
-                  !isLastLineOfParagraph
+                  MARGIN_X + 34,
+                  startY + idx * preset.bodyLineH,
+                  preset.bodySize,
+                  INK
                 );
-              },
-            });
+              });
+            },
           });
-          y += wrapped.lines.length * bodyLineH;
-          if (wrapped.overflowTokens.length > 0) {
-            truncated = true;
-          }
-          remainingRuns = [];
         }
+        cy += wrapped.lines.length * preset.bodyLineH + preset.listGap;
+        continue;
       }
-      y += 22;
-      continue;
-    }
 
-    if (block.type === 'listItem') {
-      const mFn = measureBody(bodySize);
-      const avail = getAvailWidth(y) - 34;
-      const wrapped = wrapInlineRuns(block.runs, avail, mFn);
-      const neededH = wrapped.lines.length * bodyLineH;
-      if (y + neededH > maxBodyBottomY) {
-        truncated = true;
-        break;
-      }
-      const startY = y + 18;
-      const marker = block.marker;
-      ops.push({
-        draw: (ctx) => {
-          ctx.fillStyle = RED;
-          ctx.font = buildBodyFont(bodySize, { bold: true });
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'alphabetic';
-          ctx.fillText(marker, MARGIN_X + 6, startY);
-          wrapped.lines.forEach((line, idx) => {
-            drawLineRuns(ctx, line, MARGIN_X + 34, startY + idx * bodyLineH, bodySize, INK);
+      if (block.type === 'blockquote') {
+        if (hasPhotoCard && cy < photoBottomY + 6) {
+          cy = photoBottomY + 6;
+        }
+        const fullQuoteText = block.runs.map((r) => r.text).join('');
+        const hasOpeningQuote = /^[“"']/.test(fullQuoteText.trim());
+        const hasClosingQuote = /[”"]/.test(fullQuoteText);
+        const rawQuoteRuns = block.runs.map((r, i) => {
+          let text = r.text;
+          if (i === 0 && !hasOpeningQuote) text = `“${text}`;
+          if (i === block.runs.length - 1 && !hasClosingQuote) text = `${text}”`;
+          return { ...r, text, bold: true, italic: true };
+        });
+        const qInnerW = CONTENT_WIDTH - 80;
+        const qLines = wrapInlineRuns(rawQuoteRuns, qInnerW, mQuote).lines;
+        const attrH = block.attribution ? preset.attrH : 0;
+        const boxH = preset.quotePadV * 2 + qLines.length * preset.quoteLineH + attrH;
+        const boxTop = cy + 2;
+        const attrText = block.attribution ? `— ${block.attribution.toUpperCase()}` : '';
+        if (collectOps) {
+          localOps.push({
+            draw: (ctx) => {
+              ctx.fillStyle = QUOTE_BG;
+              ctx.fillRect(MARGIN_X, boxTop, CONTENT_WIDTH, boxH);
+              ctx.fillStyle = RED;
+              ctx.fillRect(MARGIN_X, boxTop, 8, boxH);
+
+              const textStartY = boxTop + preset.quotePadV + Math.round(preset.quoteSize * 0.85);
+              qLines.forEach((line, idx) => {
+                drawLineRuns(
+                  ctx,
+                  line,
+                  MARGIN_X + 40,
+                  textStartY + idx * preset.quoteLineH,
+                  preset.quoteSize,
+                  NAVY,
+                  true,
+                  true
+                );
+              });
+
+              if (attrText) {
+                ctx.fillStyle = RED;
+                ctx.font = buildBodyFont(preset.attrSize, { bold: true });
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'alphabetic';
+                ctx.fillText(
+                  attrText,
+                  MARGIN_X + 40,
+                  textStartY + qLines.length * preset.quoteLineH + 10
+                );
+              }
+            },
           });
-        },
-      });
-      y += neededH + 10;
-      continue;
+        }
+        cy = boxTop + boxH + preset.quoteGap;
+      }
     }
 
-    if (block.type === 'blockquote') {
-      // Push blockquote below photo card so it renders as a crisp full-width editorial pull-quote
-      if (hasPhotoCard && y < photoBottomY) {
-        y = photoBottomY + 6;
-      }
-      const fullQuoteText = block.runs.map((r) => r.text).join('');
-      const hasOpeningQuote = /^[“"']/.test(fullQuoteText.trim());
-      const hasClosingQuote = /[”"]/.test(fullQuoteText);
-      const rawQuoteRuns = block.runs.map((r, i) => {
-        let text = r.text;
-        if (i === 0 && !hasOpeningQuote) text = `“${text}`;
-        if (i === block.runs.length - 1 && !hasClosingQuote) text = `${text}”`;
-        return { ...r, text, bold: true, italic: true };
-      });
-      const qInnerW = CONTENT_WIDTH - 84;
-      const qLines = wrapInlineRuns(rawQuoteRuns, qInnerW, measureBody(quoteSize, true, true)).lines;
-      const attrH = block.attribution ? 44 : 0;
-      const boxH = 56 + qLines.length * quoteLineH + attrH;
-      if (y + boxH > maxBodyBottomY) {
-        truncated = true;
-        break;
-      }
-      const boxTop = y + 4;
-      const attrText = block.attribution ? `— ${block.attribution.toUpperCase()}` : '';
-      ops.push({
-        draw: (ctx) => {
-          ctx.fillStyle = QUOTE_BG;
-          ctx.fillRect(MARGIN_X, boxTop, CONTENT_WIDTH, boxH);
-          ctx.fillStyle = RED;
-          ctx.fillRect(MARGIN_X, boxTop, 8, boxH);
-
-          const textStartY = boxTop + 44;
-          qLines.forEach((line, idx) => {
-            drawLineRuns(
-              ctx,
-              line,
-              MARGIN_X + 42,
-              textStartY + idx * quoteLineH,
-              quoteSize,
-              NAVY,
-              true,
-              true
-            );
-          });
-
-          if (attrText) {
-            ctx.fillStyle = RED;
-            ctx.font = buildBodyFont(16, { bold: true });
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'alphabetic';
-            ctx.fillText(attrText, MARGIN_X + 42, textStartY + qLines.length * quoteLineH + 14);
-          }
-        },
-      });
-      y = boxTop + boxH + 30;
+    if (hasPhotoCard && cy < photoBottomY + 10) {
+      cy = photoBottomY + 10;
     }
+
+    return { ops: localOps, endY: cy };
+  };
+
+  // Pick best preset that fits strictly inside 1 fixed A4 template sheet (1240x1754)
+  let chosenPreset = PRESET_COMFORTABLE;
+  let chosenBlocks = blocks;
+  let wasCondensed = false;
+
+  if (layoutBodyBlocks(blocks, PRESET_COMFORTABLE, false).endY <= fullBodyLimitY) {
+    chosenPreset = PRESET_COMFORTABLE;
+  } else if (layoutBodyBlocks(blocks, PRESET_COMPACT, false).endY <= fullBodyLimitY) {
+    chosenPreset = PRESET_COMPACT;
+  } else {
+    chosenPreset = PRESET_COMPACT;
+    const condensed = condenseClippingBlocks(
+      blocks,
+      (candidate) => layoutBodyBlocks(candidate, PRESET_COMPACT, false).endY,
+      condensedBodyLimitY
+    );
+    chosenBlocks = condensed.blocks;
+    wasCondensed = condensed.wasCondensed;
   }
 
-  // Ensure content clears right-floated photo card cleanly
-  if (hasPhotoCard && y < photoBottomY + 12) {
-    y = photoBottomY + 12;
-  }
+  const finalBodyLayout = layoutBodyBlocks(chosenBlocks, chosenPreset, true);
+  ops.push(...finalBodyLayout.ops);
+  y = finalBodyLayout.endY;
 
-  if (truncated) {
-    const noticeY = y + 10;
+  if (wasCondensed) {
+    const noticeY = Math.min(footerLineY - (cleanTags.length > 0 ? 64 : 18), y + 10);
     ops.push({
       draw: (ctx) => {
         ctx.fillStyle = MUTED;
-        ctx.font = buildBodyFont(18, { italic: true });
+        ctx.font = buildBodyFont(16, { italic: true });
         ctx.textAlign = 'left';
         ctx.textBaseline = 'alphabetic';
         ctx.fillText(
-          `Baca artikel selengkapnya di ${siteDomain.toLowerCase()}`,
+          `Ringkasan redaksi dari berita lengkap — selengkapnya di ${siteDomain.toLowerCase()}`,
           MARGIN_X,
-          noticeY
+          noticeY,
+          CONTENT_WIDTH
         );
       },
     });
-    y += 40;
   }
 
-  // --- 6. TAG CHIP ---
-  const cleanTags = (article.tagNames ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 3);
+  // --- 6. TAG CHIP (always cleanly anchored above fixed A4 footer) ---
   if (cleanTags.length > 0) {
     const chipText = `Topik Terkait: ${cleanTags.map((t) => `#${t}`).join(' · ')}`;
-    const chipY = y + 18;
+    const chipH = 38;
+    const chipY = footerLineY - chipH - 20;
     ops.push({
       draw: (ctx) => {
         ctx.font = buildBodyFont(16, { bold: true });
         const chipW = Math.min(CONTENT_WIDTH, ctx.measureText(chipText).width + 32);
-        const chipH = 38;
         ctx.fillStyle = CHIP_BG;
         ctx.fillRect(MARGIN_X, chipY, chipW, chipH);
         ctx.fillStyle = NAVY;
@@ -813,14 +901,9 @@ export async function renderArticleClippingCanvas(
         ctx.fillText(chipText, MARGIN_X + 16, chipY + chipH / 2 + 1, CONTENT_WIDTH - 32);
       },
     });
-    y = chipY + 72;
-  } else {
-    y += 26;
   }
 
-  // --- 7. FINAL DYNAMIC CANVAS HEIGHT & FOOTER ---
-  const finalHeight = Math.min(MAX_CANVAS_HEIGHT, Math.max(MIN_CANVAS_HEIGHT, y + 92));
-  const footerLineY = finalHeight - 78;
+  // --- 7. FIXED A4 TEMPLATE FOOTER ---
   const footerDate = article.footerDateLabel || formatClippingFooterDate();
 
   ops.push({
@@ -850,13 +933,13 @@ export async function renderArticleClippingCanvas(
 
   const canvas = document.createElement('canvas');
   canvas.width = CANVAS_WIDTH;
-  canvas.height = finalHeight;
+  canvas.height = CANVAS_HEIGHT;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Peramban tidak mendukung pembuatan gambar kanvas.');
   }
 
-  drawPaperBackground(ctx, CANVAS_WIDTH, finalHeight);
+  drawPaperBackground(ctx, CANVAS_WIDTH, CANVAS_HEIGHT);
   for (const op of ops) {
     op.draw(ctx);
   }

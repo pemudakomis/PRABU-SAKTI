@@ -18,10 +18,14 @@ import {
 } from './editorialLite';
 import {
   buildClippingFilename,
+  CLIPPING_TEMPLATE_HEIGHT,
+  CLIPPING_TEMPLATE_WIDTH,
   computeClippingBannerWords,
+  condenseClippingBlocks,
   formatClippingFooterDate,
   parseArticleHtmlToBlocks,
   resolveClippingPhotoUrl,
+  splitSentences,
   wrapInlineRuns,
 } from './articleClippingLayout';
 import { classifyWebVitalRating, formatErrorReport } from './observability';
@@ -411,4 +415,69 @@ test('article clipping helpers parse rich HTML blocks, wrap inline styles cleanl
   );
   assert.equal(formatClippingFooterDate('2026-12-27T02:00:00.000Z'), '27 DESEMBER 2026');
 });
+
+test('condenseClippingBlocks locks fixed A4 template size, preserves lead and verbatim quotes, and drops boilerplate/orphan headings', () => {
+  assert.equal(CLIPPING_TEMPLATE_WIDTH, 1240);
+  assert.equal(CLIPPING_TEMPLATE_HEIGHT, 1754);
+
+  const sentences = splitSentences(
+    'Pembina Moh. Wijdan menyalurkan Rp140 juta kepada 1.600 anak di Kec. Ketapang. Ia berharap bantuan ini meringankan warga. Ketua M. Nasiri turut hadir!'
+  );
+  assert.equal(sentences.length, 3);
+  assert.equal(sentences[0].includes('Moh. Wijdan'), true);
+  assert.equal(sentences[0].includes('1.600'), true);
+  assert.equal(sentences[2].includes('M. Nasiri'), true);
+
+  const shortBlocks = parseArticleHtmlToBlocks(
+    '<p>Lead singkat berita.</p><blockquote><p>Kutipan verbatim utama.</p></blockquote>',
+    ''
+  );
+  const measureBlock = (b: { type: string }) => (b.type === 'heading' ? 40 : b.type === 'blockquote' ? 140 : 100);
+  const measureTotal = (arr: Array<{ type: string }>) => arr.reduce((sum, b) => sum + measureBlock(b), 0);
+
+  const untouched = condenseClippingBlocks(shortBlocks, measureTotal, 500);
+  assert.equal(untouched.wasCondensed, false);
+  assert.equal(untouched.blocks.length, shortBlocks.length);
+
+  const longHtml = [
+    '<p>Yayasan Ruang Sejahtera menggelar Rapat Akhir Tahun di Sampang pada 24 Desember 2026 melibatkan 180 Desa dari 14 kecamatan.</p>',
+    '<h2>Heading Pertama</h2>',
+    '<h2>Subheading Kedua</h2>',
+    '<p>Kami mengucapkan terima kasih sebesar-besarnya atas dukungan program sosial selama satu tahun terakhir.</p>',
+    '<blockquote><p>Jangan pernah lelah untuk berbuat baik kepada sesama.</p> — M. Nasiri</blockquote>',
+    '<blockquote><p>Semoga setiap bantuan menjadi amal jariyah dan keberkahan.</p> — Moh. Wijdan</blockquote>',
+    '<h2>Heading Tanpa Isi Penting</h2>',
+    '<p>Evaluasi berkala dan pencatatan laporan penyaluran merupakan praktik penting dalam tata kelola lembaga sosial kemasyarakatan.</p>',
+    '<p>Masyarakat yang ingin berpartisipasi dianjurkan memahami mekanisme penyaluran serta transparansi laporan dari lembaga yang dipilih.</p>',
+  ].join('');
+  const longBlocks = parseArticleHtmlToBlocks(longHtml, '');
+
+  const condensed = condenseClippingBlocks(longBlocks, measureTotal, 460);
+  assert.equal(condensed.wasCondensed, true);
+  assert.equal(measureTotal(condensed.blocks) <= 460, true);
+
+  // Lead paragraph preserved verbatim
+  assert.equal(condensed.blocks[0].type, 'paragraph');
+  if (condensed.blocks[0].type === 'paragraph') {
+    assert.equal(condensed.blocks[0].runs.map((r) => r.text).join('').includes('180 Desa'), true);
+  }
+
+  // Both verbatim quotes preserved intact without altering words
+  const quotes = condensed.blocks.filter((b) => b.type === 'blockquote');
+  assert.equal(quotes.length, 2);
+  const quoteTexts = quotes.map((q) => (q.type === 'blockquote' ? q.runs.map((r) => r.text).join('') : ''));
+  assert.equal(quoteTexts.some((t) => t.includes('Jangan pernah lelah untuk berbuat baik')), true);
+  assert.equal(quoteTexts.some((t) => t.includes('amal jariyah dan keberkahan')), true);
+
+  // Generic advisory boilerplate dropped
+  const allText = condensed.blocks
+    .map((b) => (b.type === 'heading' ? b.text : b.runs.map((r) => r.text).join('')))
+    .join(' ');
+  assert.equal(allText.includes('merupakan praktik penting'), false);
+  assert.equal(allText.includes('dianjurkan memahami'), false);
+
+  // No orphan heading at the end
+  assert.notEqual(condensed.blocks[condensed.blocks.length - 1].type, 'heading');
+});
+
 
