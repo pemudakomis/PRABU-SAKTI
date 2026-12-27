@@ -33,16 +33,37 @@ const CLIPPING_FONTS_HREF =
 
 let fontsLoadPromise: Promise<void> | null = null;
 
+function areDisplayFontsReady(): boolean {
+  try {
+    return (
+      document.fonts.check('400 96px "UnifrakturMaguntia"') &&
+      document.fonts.check('700 64px "Oswald"')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function ensureClippingFontsLoaded(): Promise<void> {
   if (typeof document === 'undefined' || !('fonts' in document)) {
     return Promise.resolve();
   }
-  if (fontsLoadPromise) return fontsLoadPromise;
+  if (fontsLoadPromise && areDisplayFontsReady()) {
+    return fontsLoadPromise;
+  }
 
   fontsLoadPromise = new Promise<void>((resolve) => {
-    const doneTimer = window.setTimeout(resolve, 3500);
+    const doneTimer = window.setTimeout(() => {
+      if (!areDisplayFontsReady()) {
+        fontsLoadPromise = null;
+      }
+      resolve();
+    }, 5000);
     const finish = () => {
       window.clearTimeout(doneTimer);
+      if (!areDisplayFontsReady()) {
+        fontsLoadPromise = null;
+      }
       resolve();
     };
 
@@ -50,7 +71,7 @@ function ensureClippingFontsLoaded(): Promise<void> {
       const loadTasks = [
         document.fonts.load('700 64px "Oswald"').catch(() => []),
         document.fonts.load('600 40px "Oswald"').catch(() => []),
-        document.fonts.load('400 86px "UnifrakturMaguntia"').catch(() => []),
+        document.fonts.load('400 96px "UnifrakturMaguntia"').catch(() => []),
         document.fonts.load('400 25px "Plus Jakarta Sans"').catch(() => []),
         document.fonts.load('700 25px "Plus Jakarta Sans"').catch(() => []),
         document.fonts.load('italic 700 24px "Plus Jakarta Sans"').catch(() => []),
@@ -392,10 +413,10 @@ export async function renderArticleClippingCanvas(
   });
 
   // --- 2. BLACKLETTER BANNER ("Breaking News") ---
-  let y = 228;
+  let y = 232;
   ops.push({
     draw: (ctx) => {
-      const fontSize = 86;
+      const fontSize = 96;
       ctx.font = `400 ${fontSize}px ${getPreferredFont('gothic')}`;
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';

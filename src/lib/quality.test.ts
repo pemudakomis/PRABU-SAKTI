@@ -400,10 +400,10 @@ test('article clipping helpers parse rich HTML blocks, wrap inline styles cleanl
   assert.equal(wrapped.overflowTokens.length > 0, true);
   assert.equal(wrapped.lines.every((l) => l.width <= 100), true);
 
-  // Banner words, filename, photo URL, and WIB date
+  // Banner words always stay Breaking News to match the template faithfully
   assert.deepEqual(computeClippingBannerWords({ isBreaking: true }), ['Breaking', 'News']);
-  assert.deepEqual(computeClippingBannerWords({ isHeadline: true }), ['Berita', 'Utama']);
-  assert.deepEqual(computeClippingBannerWords({}), ['Warta', 'Berita']);
+  assert.deepEqual(computeClippingBannerWords({ isHeadline: true }), ['Breaking', 'News']);
+  assert.deepEqual(computeClippingBannerWords({}), ['Breaking', 'News']);
   assert.equal(buildClippingFilename('Jumat Berkah!! / 2026'), 'prabu-sakti-jumat-berkah-2026.png');
   assert.equal(
     resolveClippingPhotoUrl('https://res.cloudinary.com/gurizvn2/image/upload/v123/foto.jpg'),

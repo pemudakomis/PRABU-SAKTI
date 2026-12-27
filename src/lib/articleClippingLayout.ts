@@ -370,14 +370,12 @@ export function tokensToRuns(tokens: StyledToken[]): InlineRun[] {
   return runs;
 }
 
-export function computeClippingBannerWords(flags: {
+export function computeClippingBannerWords(_flags?: {
   isBreaking?: boolean;
   isHeadline?: boolean;
   isFeatured?: boolean;
 }): [string, string] {
-  if (flags.isBreaking) return ['Breaking', 'News'];
-  if (flags.isHeadline || flags.isFeatured) return ['Berita', 'Utama'];
-  return ['Warta', 'Berita'];
+  return ['Breaking', 'News'];
 }
 
 export function buildClippingFilename(slug: string): string {

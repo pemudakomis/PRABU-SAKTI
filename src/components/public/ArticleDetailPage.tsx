@@ -397,23 +397,23 @@ export function ArticleDetailPage({
                   onClick={handleDownloadClipping}
                   disabled={imageState === 'generating' || isBodyHydrating}
                   aria-busy={imageState === 'generating'}
-                  aria-label="Unduh gambar artikel"
+                  aria-label="Unduh gambar berita format koran"
                   title="Unduh artikel dalam format gambar koran"
-                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2 sm:px-2.5 border border-[#081B3A] bg-[#081B3A] text-white rounded hover:bg-[#0f2b57] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 border border-[#081B3A] border-l-[3px] border-l-[#B52335] bg-[#081B3A] text-white font-semibold rounded shadow-sm hover:bg-[#0f2b57] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
                 >
                   {imageState === 'generating' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : imageState === 'done' ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                    <Check className="h-4 w-4 text-emerald-300" aria-hidden="true" />
                   ) : (
-                    <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    <ImageDown className="h-4 w-4" aria-hidden="true" />
                   )}
                   <span>
                     {imageState === 'generating'
                       ? 'Membuat…'
                       : imageState === 'done'
                         ? 'Tersimpan'
-                        : 'Gambar'}
+                        : 'Unduh Gambar'}
                   </span>
                 </button>
                 <button
@@ -540,6 +540,45 @@ export function ArticleDetailPage({
                 </AppLink>
               ))}
             </div>
+          )}
+
+          {/* Compact Newspaper Clipping Download Bar */}
+          <div className="mt-7 p-4 rounded-md bg-[#F4F0E6] border border-[#D8D1C2] border-l-4 border-l-[#B52335] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="font-editorial text-base font-bold text-[#081B3A] leading-snug">
+                Simpan Berita dalam Format Gambar Koran
+              </p>
+              <p className="text-xs text-[#475569] mt-0.5">
+                Siap dibagikan ke WhatsApp, Instagram, atau dicetak.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadClipping}
+              disabled={imageState === 'generating' || isBodyHydrating}
+              aria-busy={imageState === 'generating'}
+              className="inline-flex items-center justify-center gap-2 h-10 px-4 shrink-0 bg-[#081B3A] text-white text-xs sm:text-sm font-semibold rounded shadow-sm hover:bg-[#0f2b57] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+            >
+              {imageState === 'generating' ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : imageState === 'done' ? (
+                <Check className="h-4 w-4 text-emerald-300" aria-hidden="true" />
+              ) : (
+                <ImageDown className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>
+                {imageState === 'generating'
+                  ? 'Membuat Gambar…'
+                  : imageState === 'done'
+                    ? 'Gambar Tersimpan'
+                    : 'Unduh Gambar Berita'}
+              </span>
+            </button>
+          </div>
+          {imageError && (
+            <p role="alert" className="mt-2 text-xs text-[#B52335]">
+              {imageError}
+            </p>
           )}
 
           {/* Related Articles */}
