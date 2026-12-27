@@ -28,15 +28,18 @@ const INK = '#1F242B';
 const MUTED = '#475569';
 const RULE_LIGHT = '#C4BEB0';
 
+const BANNER_RED = '#C31331';
+const BANNER_NAVY = '#142469';
+
 const CLIPPING_FONTS_HREF =
-  'https://fonts.googleapis.com/css2?family=Oswald:wght@600;700&family=UnifrakturMaguntia&display=swap';
+  'https://fonts.googleapis.com/css2?family=Manufacturing+Consent&family=Oswald:wght@600;700&display=swap';
 
 let fontsLoadPromise: Promise<void> | null = null;
 
 function areDisplayFontsReady(): boolean {
   try {
     return (
-      document.fonts.check('400 96px "UnifrakturMaguntia"') &&
+      document.fonts.check('400 112px "Manufacturing Consent"') &&
       document.fonts.check('700 64px "Oswald"')
     );
   } catch {
@@ -71,7 +74,7 @@ function ensureClippingFontsLoaded(): Promise<void> {
       const loadTasks = [
         document.fonts.load('700 64px "Oswald"').catch(() => []),
         document.fonts.load('600 40px "Oswald"').catch(() => []),
-        document.fonts.load('400 96px "UnifrakturMaguntia"').catch(() => []),
+        document.fonts.load('400 112px "Manufacturing Consent"').catch(() => []),
         document.fonts.load('400 25px "Plus Jakarta Sans"').catch(() => []),
         document.fonts.load('700 25px "Plus Jakarta Sans"').catch(() => []),
         document.fonts.load('italic 700 24px "Plus Jakarta Sans"').catch(() => []),
@@ -106,7 +109,7 @@ function ensureClippingFontsLoaded(): Promise<void> {
 
 function getPreferredFont(family: 'oswald' | 'gothic' | 'body'): string {
   if (family === 'oswald') return '"Oswald", "Arial Narrow", "Plus Jakarta Sans", sans-serif';
-  if (family === 'gothic') return '"UnifrakturMaguntia", "Playfair Display", Georgia, serif';
+  if (family === 'gothic') return '"Manufacturing Consent", "Playfair Display", Georgia, serif';
   return '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif';
 }
 
@@ -413,27 +416,27 @@ export async function renderArticleClippingCanvas(
   });
 
   // --- 2. BLACKLETTER BANNER ("Breaking News") ---
-  let y = 232;
+  let y = 228;
   ops.push({
     draw: (ctx) => {
-      const fontSize = 96;
+      const fontSize = 112;
       ctx.font = `400 ${fontSize}px ${getPreferredFont('gothic')}`;
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
       const w1 = ctx.measureText(bannerWord1).width;
-      const gap = ctx.measureText(' ').width * 1.1;
+      const gap = ctx.measureText(' ').width * 1.15;
       const w2 = ctx.measureText(bannerWord2).width;
       const startX = (CANVAS_WIDTH - (w1 + gap + w2)) / 2;
 
-      ctx.fillStyle = RED;
-      ctx.fillText(bannerWord1, startX, 228);
-      ctx.fillStyle = NAVY;
-      ctx.fillText(bannerWord2, startX + w1 + gap, 228);
+      ctx.fillStyle = BANNER_RED;
+      ctx.fillText(bannerWord1, startX, 224);
+      ctx.fillStyle = BANNER_NAVY;
+      ctx.fillText(bannerWord2, startX + w1 + gap, 224);
     },
   });
 
   // --- 3. HEADLINE ---
-  y = 298;
+  y = 306;
   const headlineText = article.title.trim().toUpperCase();
   let headlineFontSize = headlineText.length > 88 ? 50 : headlineText.length > 68 ? 56 : 62;
   mctx.font = `700 ${headlineFontSize}px ${getPreferredFont('oswald')}`;
