@@ -16,6 +16,14 @@ import {
   optimizeCloudinaryOgUrl,
   resolveArticleSeoFlags,
 } from './editorialLite';
+import {
+  buildClippingFilename,
+  computeClippingBannerWords,
+  formatClippingFooterDate,
+  parseArticleHtmlToBlocks,
+  resolveClippingPhotoUrl,
+  wrapInlineRuns,
+} from './articleClippingLayout';
 import { classifyWebVitalRating, formatErrorReport } from './observability';
 
 test('checkServerHealth supports shallow mode without touching Firestore and deep mode with bounded status', async () => {
@@ -350,5 +358,57 @@ test('injectSeoIntoHtml emits OG tags at top of head before large inline CSS and
   const articleBotRewrite = vercel.rewrites.find((r) => r.source === '/berita/:slug' && r.has?.length);
   assert.ok(articleBotRewrite?.has?.[0]?.value.includes('meta-externalagent'));
   assert.ok(articleBotRewrite?.has?.[0]?.value.includes('meta-externalfetcher'));
+});
+
+test('article clipping helpers parse rich HTML blocks, wrap inline styles cleanly, and format metadata safely', () => {
+  const blocks = parseArticleHtmlToBlocks(
+    '<p>SAMPANG &ndash; Bantuan <strong>Rp140 juta</strong> kepada <em>140 KK</em>.</p>' +
+      '<h2>Rincian Penyaluran</h2>' +
+      '<blockquote>&ldquo;Tujuannya meringankan beban masyarakat.&rdquo; &mdash; Moh. Wijdan, Owner Prabu Sakti</blockquote>' +
+      '<ul><li>Uang tunai <strong>Rp300 ribu</strong></li><li>Paket sembako</li></ul>' +
+      '<figure><img src="https://example.com/x.jpg" /></figure>'
+  );
+
+  assert.equal(blocks.length, 5);
+  assert.equal(blocks[0].type, 'paragraph');
+  if (blocks[0].type === 'paragraph') {
+    assert.equal(blocks[0].runs.some((r) => r.bold && r.text.includes('Rp140 juta')), true);
+    assert.equal(blocks[0].runs.some((r) => r.italic && r.text.includes('140 KK')), true);
+    assert.equal(blocks[0].runs.map((r) => r.text).join('').includes('–'), true);
+  }
+  assert.deepEqual(blocks[1], { type: 'heading', text: 'Rincian Penyaluran' });
+  assert.equal(blocks[2].type, 'blockquote');
+  if (blocks[2].type === 'blockquote') {
+    assert.equal(blocks[2].attribution, 'Moh. Wijdan, Owner Prabu Sakti');
+    assert.equal(blocks[2].runs.map((r) => r.text).join('').includes('Tujuannya meringankan beban masyarakat.'), true);
+  }
+  assert.equal(blocks[3].type, 'listItem');
+  assert.equal(blocks[4].type, 'listItem');
+
+  // Fallback to excerpt when HTML is empty
+  const fallback = parseArticleHtmlToBlocks('', 'Ringkasan berita singkat.');
+  assert.deepEqual(fallback, [{ type: 'paragraph', runs: [{ text: 'Ringkasan berita singkat.' }] }]);
+
+  // Rich inline wrapping respects maxWidth and reports overflow for float wrapping
+  const wrapped = wrapInlineRuns(
+    [{ text: 'Satu dua tiga empat lima enam tujuh' }],
+    100,
+    (txt) => txt.length * 10,
+    { maxLines: 2 }
+  );
+  assert.equal(wrapped.lines.length, 2);
+  assert.equal(wrapped.overflowTokens.length > 0, true);
+  assert.equal(wrapped.lines.every((l) => l.width <= 100), true);
+
+  // Banner words, filename, photo URL, and WIB date
+  assert.deepEqual(computeClippingBannerWords({ isBreaking: true }), ['Breaking', 'News']);
+  assert.deepEqual(computeClippingBannerWords({ isHeadline: true }), ['Berita', 'Utama']);
+  assert.deepEqual(computeClippingBannerWords({}), ['Warta', 'Berita']);
+  assert.equal(buildClippingFilename('Jumat Berkah!! / 2026'), 'prabu-sakti-jumat-berkah-2026.png');
+  assert.equal(
+    resolveClippingPhotoUrl('https://res.cloudinary.com/gurizvn2/image/upload/v123/foto.jpg'),
+    'https://res.cloudinary.com/gurizvn2/image/upload/c_fill,w_900,h_600,g_auto,q_85,f_jpg/v123/foto.jpg'
+  );
+  assert.equal(formatClippingFooterDate('2026-12-27T02:00:00.000Z'), '27 DESEMBER 2026');
 });
 

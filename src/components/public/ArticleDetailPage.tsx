@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Share2 } from 'lucide-react';
+import { Check, Copy, ImageDown, Loader2, Share2 } from 'lucide-react';
 import {
   formatSeoTitle,
   formatWibDate,
@@ -32,6 +32,8 @@ export function ArticleDetailPage({
   const [fetchFailed, setFetchFailed] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [imageState, setImageState] = useState<'idle' | 'generating' | 'done' | 'error'>('idle');
+  const [imageError, setImageError] = useState('');
 
   const allPublishedRef = useRef(allPublished);
   allPublishedRef.current = allPublished;
@@ -47,6 +49,8 @@ export function ArticleDetailPage({
     setArticle(null);
     setLoading(true);
     setFetchFailed(false);
+    setImageState('idle');
+    setImageError('');
     fetchPublicArticleBySlug(slug)
       .then((res) => {
         if (!active) return;
@@ -283,6 +287,51 @@ export function ArticleDetailPage({
     }
   };
 
+  const handleDownloadClipping = async () => {
+    if (imageState === 'generating' || isBodyHydrating) return;
+    setImageState('generating');
+    setImageError('');
+    try {
+      const [{ downloadArticleClippingImage }, { formatClippingFooterDate }] = await Promise.all([
+        import('../../lib/articleClippingCanvas'),
+        import('../../lib/articleClippingLayout'),
+      ]);
+      const siteDomain =
+        origin.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/.*$/, '') ||
+        'prabu-sakti.com';
+      await downloadArticleClippingImage({
+        title: displayArticle.title,
+        slug: displayArticle.slug,
+        excerpt: displayArticle.excerpt,
+        contentHtml: safeBody,
+        categoryName: displayArticle.categoryName,
+        contentOriginLabel: getContentOriginLabel(displayArticle.contentOrigin),
+        authorName: displayArticle.authorName,
+        publishedAtLabel: formatWibDate(displayArticle.publishedAt || displayArticle.createdAt, {
+          includeTime: true,
+        }),
+        footerDateLabel: formatClippingFooterDate(
+          displayArticle.publishedAt || displayArticle.createdAt
+        ),
+        featuredImageUrl: displayArticle.featuredImageUrl,
+        featuredImageCaption: displayArticle.featuredImageCaption,
+        featuredImageAlt: displayArticle.featuredImageAlt,
+        tagNames: displayArticle.tagNames,
+        siteName: siteSettings.siteName,
+        siteDomain,
+        tagline: siteSettings.tagline,
+        isBreaking: displayArticle.isBreaking,
+        isHeadline: displayArticle.isHeadline,
+        isFeatured: displayArticle.isFeatured,
+      });
+      setImageState('done');
+      setTimeout(() => setImageState((prev) => (prev === 'done' ? 'idle' : prev)), 2500);
+    } catch {
+      setImageState('error');
+      setImageError('Gagal membuat gambar artikel. Silakan coba lagi.');
+    }
+  };
+
   return (
     <article className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
       {/* Breadcrumb */}
@@ -342,12 +391,36 @@ export function ArticleDetailPage({
               </div>
 
               {/* Share Buttons */}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadClipping}
+                  disabled={imageState === 'generating' || isBodyHydrating}
+                  aria-busy={imageState === 'generating'}
+                  aria-label="Unduh gambar artikel"
+                  title="Unduh artikel dalam format gambar koran"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2 sm:px-2.5 border border-[#081B3A] bg-[#081B3A] text-white rounded hover:bg-[#0f2b57] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+                >
+                  {imageState === 'generating' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : imageState === 'done' ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                  ) : (
+                    <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {imageState === 'generating'
+                      ? 'Membuat…'
+                      : imageState === 'done'
+                        ? 'Tersimpan'
+                        : 'Gambar'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={handleNativeShare}
                   aria-label="Bagikan artikel"
-                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A] transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2 sm:px-2.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A] transition-colors"
                 >
                   <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Bagikan</span>
@@ -356,7 +429,7 @@ export function ArticleDetailPage({
                   type="button"
                   onClick={handleCopyLink}
                   aria-label="Salin tautan artikel"
-                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A] transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2 sm:px-2.5 border border-slate-300 rounded text-[#172033] hover:border-[#081B3A] transition-colors"
                 >
                   {copied ? (
                     <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
@@ -401,6 +474,11 @@ export function ArticleDetailPage({
                 </a>
               </div>
             </div>
+            {imageError && (
+              <p role="alert" className="mt-2 text-xs text-[#B52335]">
+                {imageError}
+              </p>
+            )}
           </header>
 
           {displayArticle.featuredImageUrl && (
